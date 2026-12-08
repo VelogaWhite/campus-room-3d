@@ -47,11 +47,20 @@
             transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
         }
         .btn-preset.active {
-            background: rgba(245, 158, 11, 0.9);
-            color: #18181b;
+            background: rgba(245, 158, 11, 0.92) !important;
+            color: #18181b !important;
             font-weight: 600;
-            border-color: rgba(251, 191, 36, 1);
+            border-color: rgba(251, 191, 36, 1) !important;
             box-shadow: 0 2px 10px rgba(245, 158, 11, 0.35);
+        }
+        .btn-axis.active {
+            background: rgba(245, 158, 11, 0.92) !important;
+            color: #18181b !important;
+            font-weight: 600;
+            border-color: rgba(251, 191, 36, 1) !important;
+        }
+        #drop-overlay {
+            transition: opacity 0.2s ease;
         }
         .toggle-track {
             transition: background-color 0.25s ease;
@@ -162,6 +171,67 @@
                     <option value="evening">Evening Ambient</option>
                 </select>
             </div>
+
+            <!-- Calibration & Pivot (GLB + Box3 + THREE.Group) -->
+            <div class="pt-3 border-t border-white/10 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Calibration &amp; Pivot</span>
+                    <button id="btn-clear-glb" class="hidden text-[10px] px-2 py-0.5 rounded-lg bg-red-500/20 hover:bg-red-500/35 text-red-300 border border-red-400/30 transition-colors">Clear GLB</button>
+                </div>
+
+                <!-- GLB File Upload & Placement -->
+                <div class="flex gap-1.5">
+                    <label for="glb-file-input" class="flex-1 text-center text-xs py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-medium cursor-pointer transition-colors">
+                        Load .glb Model
+                    </label>
+                    <input type="file" id="glb-file-input" accept=".glb,.gltf" class="hidden">
+                    <select id="glb-placement" title="Box3 Calibration Placement" class="text-[11px] bg-zinc-800/90 border border-white/15 rounded-xl px-2 py-1.5 text-zinc-200 focus:outline-none focus:border-amber-400 cursor-pointer">
+                        <option value="table" selected>Table</option>
+                        <option value="floor">Floor</option>
+                    </select>
+                </div>
+
+                <!-- Box3 Calibration Status Readout -->
+                <div id="glb-status" class="text-[10px] leading-relaxed text-zinc-400 bg-white/5 rounded-xl px-2.5 py-1.5 border border-white/5">
+                    Drop a <span class="text-zinc-200">.glb</span> anywhere or click above to auto-center &amp; scale via <span class="text-amber-300">Box3</span>.
+                </div>
+
+                <!-- Target Pivot Group Selector -->
+                <div class="space-y-1.5">
+                    <label for="pivot-target-select" class="block text-[10px] text-zinc-400">Active Pivot (THREE.Group)</label>
+                    <select id="pivot-target-select" class="w-full text-xs bg-zinc-800/90 border border-white/15 rounded-xl px-2.5 py-1.5 text-zinc-100 focus:outline-none focus:border-amber-400 cursor-pointer">
+                        <option value="builtin:tv">TV Mount Pivot (VESA)</option>
+                        <option value="builtin:whiteboard">Whiteboard Hinge Pivot</option>
+                        <option value="builtin:chair0">Chair #1 Swivel Pivot</option>
+                    </select>
+                </div>
+
+                <!-- Axis Selection & Rotation Control -->
+                <div class="space-y-1.5 bg-white/5 rounded-xl p-2.5 border border-white/5">
+                    <div class="flex items-center justify-between gap-1.5">
+                        <div class="flex gap-1" id="pivot-axis-btns">
+                            <button data-axis="x" class="btn-axis text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200">X</button>
+                            <button data-axis="y" class="btn-axis active text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200">Y</button>
+                            <button data-axis="z" class="btn-axis text-[11px] px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-200">Z</button>
+                        </div>
+                        <span id="pivot-angle-val" class="text-[11px] font-mono text-amber-300">0&deg;</span>
+                        <button id="btn-reset-pivot" class="text-[10px] px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 transition-colors">Reset</button>
+                    </div>
+                    <input type="range" id="pivot-angle-slider" min="-180" max="180" value="0" step="1" class="w-full accent-amber-400 cursor-pointer h-1.5 bg-zinc-700 rounded-lg">
+                    <label class="flex items-center justify-between pt-0.5 cursor-pointer">
+                        <span class="text-[10px] text-zinc-400">Show Pivot Axes (RGB)</span>
+                        <input type="checkbox" id="toggle-pivot-axes" class="accent-amber-400 cursor-pointer">
+                    </label>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Drag & Drop .glb Visual Overlay -->
+    <div id="drop-overlay" class="fixed inset-0 z-30 pointer-events-none opacity-0 flex items-center justify-center bg-zinc-950/70 backdrop-blur-sm border-2 border-dashed border-amber-400/80 m-4 rounded-3xl">
+        <div class="text-center px-6 py-4 rounded-2xl glass-panel">
+            <div class="text-sm font-semibold text-amber-300">Drop .glb / .gltf Model</div>
+            <div class="text-xs text-zinc-300 mt-1">Auto-calibrated with THREE.Box3 &amp; Pivot Group</div>
         </div>
     </div>
 
@@ -181,6 +251,7 @@
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
         import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
         // =========================================================================
         // 1. PROCEDURAL TEXTURE GENERATORS (Zero external image URLs)
@@ -918,6 +989,12 @@
         scene.add(wbGroup);
 
         const wbW = 2.42, wbH = 1.22;
+        // Dedicated THREE.Group pivot at horizontal hinge axis (y = 1.26) so board flips/tilts on X axis
+        const wbBoardPivot = new THREE.Group();
+        wbBoardPivot.name = 'Whiteboard_Hinge_Pivot';
+        wbBoardPivot.position.set(0, 1.26, 0);
+        wbGroup.add(wbBoardPivot);
+
         // Glossy white magnetic board surface
         const wbSurfaceMat = new THREE.MeshPhysicalMaterial({
             color: 0xfafafa,
@@ -927,21 +1004,21 @@
             clearcoatRoughness: 0.1
         });
         const wbBoard = new THREE.Mesh(new THREE.BoxGeometry(wbW, wbH, 0.03), wbSurfaceMat);
-        wbBoard.position.set(0, 1.26, 0);
+        wbBoard.position.set(0, 0, 0);
         wbBoard.castShadow = true;
         wbBoard.receiveShadow = true;
-        wbGroup.add(wbBoard);
+        wbBoardPivot.add(wbBoard);
 
         // Brushed silver-aluminum perimeter frame
         const wbTopF = new THREE.Mesh(new THREE.BoxGeometry(wbW + 0.04, 0.032, 0.042), matSilverMetal);
-        wbTopF.position.set(0, 1.26 + wbH / 2, 0);
+        wbTopF.position.set(0, wbH / 2, 0);
         const wbBotF = new THREE.Mesh(new THREE.BoxGeometry(wbW + 0.04, 0.035, 0.045), matSilverMetal);
-        wbBotF.position.set(0, 1.26 - wbH / 2, 0);
+        wbBotF.position.set(0, -wbH / 2, 0);
         const wbLeftF = new THREE.Mesh(new THREE.BoxGeometry(0.032, wbH, 0.042), matSilverMetal);
-        wbLeftF.position.set(-wbW / 2 - 0.005, 1.26, 0);
+        wbLeftF.position.set(-wbW / 2 - 0.005, 0, 0);
         const wbRightF = new THREE.Mesh(new THREE.BoxGeometry(0.032, wbH, 0.042), matSilverMetal);
-        wbRightF.position.set(wbW / 2 + 0.005, 1.26, 0);
-        wbGroup.add(wbTopF, wbBotF, wbLeftF, wbRightF);
+        wbRightF.position.set(wbW / 2 + 0.005, 0, 0);
+        wbBoardPivot.add(wbTopF, wbBotF, wbLeftF, wbRightF);
 
         // Full-width silver aluminum marker tray along bottom edge
         const markerTray = new THREE.Mesh(new THREE.BoxGeometry(wbW, 0.018, 0.075), matSilverMetal);
@@ -991,11 +1068,17 @@
         scene.add(tvGroup);
 
         const tvW = 1.66, tvH = 0.98;
+        // Dedicated THREE.Group pivot at VESA mount center so display swivels (Y) & tilts (X) cleanly
+        const tvHeadPivot = new THREE.Group();
+        tvHeadPivot.name = 'TV_VESA_Mount_Pivot';
+        tvHeadPivot.position.set(0, 1.62, -0.02);
+        tvGroup.add(tvHeadPivot);
+
         // Matte black TV body/bezel
         const tvBody = new THREE.Mesh(new THREE.BoxGeometry(tvW, tvH, 0.075), matBlackMatte);
-        tvBody.position.set(0, 1.62, 0);
+        tvBody.position.set(0, 0, 0.02);
         tvBody.castShadow = true;
-        tvGroup.add(tvBody);
+        tvHeadPivot.add(tvBody);
 
         // Glossy screen (toggleable between OFF dark reflective & ON illuminated slide)
         const tvScreenOffMat = new THREE.MeshPhysicalMaterial({
@@ -1005,16 +1088,17 @@
             clearcoat: 1.0,
             clearcoatRoughness: 0.04
         });
+        const tvSlideTex = createTVSlideTexture();
         const tvScreenOnMat = new THREE.MeshStandardMaterial({
-            map: createTVSlideTexture(),
-            emissiveMap: createTVSlideTexture(),
+            map: tvSlideTex,
+            emissiveMap: tvSlideTex,
             emissive: 0xffffff,
             emissiveIntensity: 0.85,
             roughness: 0.15
         });
         const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(tvW - 0.09, tvH - 0.10), tvScreenOffMat);
-        tvScreen.position.set(0, 1.63, 0.04);
-        tvGroup.add(tvScreen);
+        tvScreen.position.set(0, 0.01, 0.06);
+        tvHeadPivot.add(tvScreen);
 
         // Tiny white indicator LEDs/button markings along bottom bezel
         for (let i = -3; i <= 3; i++) {
@@ -1022,8 +1106,8 @@
                 new THREE.BoxGeometry(0.014, 0.007, 0.005),
                 new THREE.MeshBasicMaterial({ color: i === 3 ? 0x22c55e : 0xd4d4d8 })
             );
-            dot.position.set(i * 0.035 - 0.15, 1.155, 0.04);
-            tvGroup.add(dot);
+            dot.position.set(i * 0.035 - 0.15, -0.465, 0.06);
+            tvHeadPivot.add(dot);
         }
 
         // Dual-pillar rolling TV stand
@@ -1192,10 +1276,18 @@
         }
 
         // Place 2 chairs on the left side of the table, 2 on the right side
-        createYellowChair(-0.34, -0.35, Math.PI / 2 + 0.12);
-        createYellowChair(-0.38, 0.72, Math.PI / 2 - 0.18);
-        createYellowChair(1.24, -0.25, -Math.PI / 2 - 0.14);
-        createYellowChair(1.26, 0.85, -Math.PI / 2 + 0.22);
+        const chairPivots = [
+            createYellowChair(-0.34, -0.35, Math.PI / 2 + 0.12),
+            createYellowChair(-0.38, 0.72, Math.PI / 2 - 0.18),
+            createYellowChair(1.24, -0.25, -Math.PI / 2 - 0.14),
+            createYellowChair(1.26, 0.85, -Math.PI / 2 + 0.22)
+        ];
+        chairPivots.forEach((chair, idx) => {
+            chair.name = `Chair_${idx + 1}_Pivot`;
+            chair.userData.baseRotation = chair.rotation.clone();
+        });
+        tvHeadPivot.userData.baseRotation = tvHeadPivot.rotation.clone();
+        wbBoardPivot.userData.baseRotation = wbBoardPivot.rotation.clone();
 
         // =========================================================================
         // 7. LIGHTING & SHADOW SYSTEM (RoomEnvironment IBL + Soft Shadows)
@@ -1246,7 +1338,9 @@
         scene.add(corridorLight);
 
         // Sync RoomEnvironment reflection & diffuse IBL intensity across all PBR materials
+        let currentEnvIntensity = 0.45;
         function applyEnvMapIntensity(intensity) {
+            currentEnvIntensity = intensity;
             scene.traverse(obj => {
                 if (!obj.isMesh || !obj.material) return;
                 const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -1454,7 +1548,464 @@
         });
 
         // =========================================================================
-        // 10. ANIMATION LOOP (Started on window load)
+        // 9B. GLB LOADER, BOX3 CALIBRATION & THREE.GROUP PIVOT SYSTEM
+        // =========================================================================
+
+        const gltfLoader = new GLTFLoader();
+        const pivotAxesHelper = new THREE.AxesHelper(0.45);
+        pivotAxesHelper.visible = false;
+
+        const GLB_PLACEMENTS = {
+            table: { targetSize: 0.65, position: new THREE.Vector3(0.45, 0.758, 0.35), label: 'Table' },
+            floor: { targetSize: 1.60, position: new THREE.Vector3(0.45, 0.0, 0.35), label: 'Floor' }
+        };
+
+        const builtInPivots = {
+            'builtin:tv': { label: 'TV Mount Pivot (VESA)', group: tvHeadPivot, defaultAxis: 'y' },
+            'builtin:whiteboard': { label: 'Whiteboard Hinge Pivot', group: wbBoardPivot, defaultAxis: 'x' },
+            'builtin:chair0': { label: 'Chair #1 Swivel Pivot', group: chairPivots[0], defaultAxis: 'y' }
+        };
+
+        const glbState = {
+            rootPivot: null,
+            modelRoot: null,
+            objectUrl: null,
+            fileName: '',
+            subParts: new Map(), // key -> { label, object, pivotGroup }
+            activePivotKey: 'builtin:tv',
+            activeAxis: 'y'
+        };
+
+        const glbFileInput = document.getElementById('glb-file-input');
+        const glbPlacementSelect = document.getElementById('glb-placement');
+        const glbStatusEl = document.getElementById('glb-status');
+        const clearGlbBtn = document.getElementById('btn-clear-glb');
+        const pivotTargetSelect = document.getElementById('pivot-target-select');
+        const pivotAxisBtns = document.querySelectorAll('#pivot-axis-btns .btn-axis');
+        const pivotAngleSlider = document.getElementById('pivot-angle-slider');
+        const pivotAngleVal = document.getElementById('pivot-angle-val');
+        const resetPivotBtn = document.getElementById('btn-reset-pivot');
+        const togglePivotAxes = document.getElementById('toggle-pivot-axes');
+        const dropOverlay = document.getElementById('drop-overlay');
+
+        /**
+         * Calibrates any 3D object using THREE.Box3:
+         * - Uniformly scales max dimension to targetSize
+         * - Centers X and Z around 0 and rests bottom (min.y) cleanly on y = 0
+         * - Wraps inside a dedicated THREE.Group root pivot positioned at targetPos
+         */
+        function calibrateModelWithBox3(modelRoot, placementKey = 'table', customOptions = {}) {
+            const preset = GLB_PLACEMENTS[placementKey] || GLB_PLACEMENTS.table;
+            const targetSize = customOptions.targetSize ?? preset.targetSize;
+            const targetPos = customOptions.position ?? preset.position;
+
+            // Temporarily detach axes helper so it never affects Box3 bounds
+            if (pivotAxesHelper.parent) pivotAxesHelper.parent.remove(pivotAxesHelper);
+
+            modelRoot.position.set(0, 0, 0);
+            modelRoot.rotation.set(0, 0, 0);
+            modelRoot.scale.set(1, 1, 1);
+            modelRoot.updateMatrixWorld(true);
+
+            // 1. Measure raw bounding box
+            const rawBox = new THREE.Box3().setFromObject(modelRoot);
+            const rawSize = rawBox.getSize(new THREE.Vector3());
+            const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z);
+            const scaleFactor = maxDim > 0 ? targetSize / maxDim : 1;
+
+            // 2. Apply uniform scale
+            modelRoot.scale.setScalar(scaleFactor);
+            modelRoot.updateMatrixWorld(true);
+
+            // 3. Recompute Box3 to center X/Z and align bottom (min.y) to y = 0
+            const scaledBox = new THREE.Box3().setFromObject(modelRoot);
+            const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
+            const scaledSize = scaledBox.getSize(new THREE.Vector3());
+
+            modelRoot.position.x -= scaledCenter.x;
+            modelRoot.position.z -= scaledCenter.z;
+            modelRoot.position.y -= scaledBox.min.y;
+
+            // 4. Create root THREE.Group pivot anchored on the target surface
+            const rootPivot = new THREE.Group();
+            rootPivot.name = 'GLB_Calibrated_Root_Pivot';
+            rootPivot.position.copy(targetPos);
+            rootPivot.userData.baseRotation = new THREE.Euler(0, 0, 0);
+            rootPivot.add(modelRoot);
+
+            // 5. Configure shadows, SRGBColorSpace maps, and RoomEnvironment IBL intensity
+            modelRoot.traverse(child => {
+                if (!child.isMesh) return;
+                child.castShadow = true;
+                child.receiveShadow = true;
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                mats.forEach(mat => {
+                    if (!mat) return;
+                    if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+                    if (mat.emissiveMap) mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+                    if ('envMapIntensity' in mat) mat.envMapIntensity = currentEnvIntensity;
+                });
+            });
+
+            return { rootPivot, rawSize, scaledSize, scaleFactor };
+        }
+
+        /**
+         * Wraps any sub-part inside a dedicated THREE.Group pivot centered on its Box3
+         * while preserving its exact world transform via parent.attach(), so rotating
+         * the pivot group moves the sub-part cleanly around its local X/Y/Z axes.
+         */
+        function ensurePartPivot(partObj, anchorMode = 'center') {
+            if (partObj.userData.axisPivotGroup) {
+                return partObj.userData.axisPivotGroup;
+            }
+            const parent = partObj.parent;
+            if (!parent) return partObj;
+
+            if (pivotAxesHelper.parent) pivotAxesHelper.parent.remove(pivotAxesHelper);
+
+            scene.updateMatrixWorld(true);
+            const partBox = new THREE.Box3().setFromObject(partObj);
+            const pivotWorld = partBox.getCenter(new THREE.Vector3());
+            if (anchorMode === 'bottom') {
+                pivotWorld.y = partBox.min.y;
+            }
+
+            const pivotLocal = parent.worldToLocal(pivotWorld.clone());
+            const partPivot = new THREE.Group();
+            partPivot.name = `${partObj.name || 'SubPart'}_Pivot`;
+            partPivot.position.copy(pivotLocal);
+            parent.add(partPivot);
+            partPivot.updateMatrixWorld(true);
+
+            // Preserves exact world position/rotation/scale while re-parenting under pivot
+            partPivot.attach(partObj);
+            partPivot.userData.baseRotation = partPivot.rotation.clone();
+            partObj.userData.axisPivotGroup = partPivot;
+            return partPivot;
+        }
+
+        function getActivePivotGroup() {
+            const key = glbState.activePivotKey;
+            if (builtInPivots[key]) return builtInPivots[key].group;
+            if (key === 'glb:root') return glbState.rootPivot;
+            if (glbState.subParts.has(key)) {
+                const entry = glbState.subParts.get(key);
+                if (!entry.pivotGroup) {
+                    entry.pivotGroup = ensurePartPivot(entry.object, 'center');
+                }
+                return entry.pivotGroup;
+            }
+            return tvHeadPivot;
+        }
+
+        const _tmpWorldScale = new THREE.Vector3();
+        function attachAxesToActivePivot() {
+            const active = getActivePivotGroup();
+            if (!active) return;
+            if (pivotAxesHelper.parent) pivotAxesHelper.parent.remove(pivotAxesHelper);
+            active.updateMatrixWorld(true);
+            active.getWorldScale(_tmpWorldScale);
+            pivotAxesHelper.position.set(0, 0, 0);
+            pivotAxesHelper.scale.set(
+                1 / Math.max(_tmpWorldScale.x, 1e-4),
+                1 / Math.max(_tmpWorldScale.y, 1e-4),
+                1 / Math.max(_tmpWorldScale.z, 1e-4)
+            );
+            active.add(pivotAxesHelper);
+            pivotAxesHelper.visible = togglePivotAxes.checked;
+        }
+
+        function syncPivotSliderFromActive() {
+            const active = getActivePivotGroup();
+            if (!active) return;
+            const baseRot = active.userData.baseRotation || new THREE.Euler();
+            const deltaRad = active.rotation[glbState.activeAxis] - baseRot[glbState.activeAxis];
+            const deg = Math.round(THREE.MathUtils.radToDeg(deltaRad));
+            const clamped = Math.max(-180, Math.min(180, deg));
+            pivotAngleSlider.value = String(clamped);
+            pivotAngleVal.innerHTML = `${clamped}&deg;`;
+            attachAxesToActivePivot();
+        }
+
+        function setActiveAxis(axis) {
+            glbState.activeAxis = axis;
+            pivotAxisBtns.forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.axis === axis);
+            });
+            syncPivotSliderFromActive();
+        }
+
+        function rebuildPivotDropdown() {
+            pivotTargetSelect.innerHTML = '';
+
+            if (glbState.rootPivot) {
+                const glbGroupOpt = document.createElement('optgroup');
+                glbGroupOpt.label = `Loaded GLB (${glbState.fileName || 'Model'})`;
+
+                const rootOpt = document.createElement('option');
+                rootOpt.value = 'glb:root';
+                rootOpt.textContent = 'GLB Root Pivot (Calibrated)';
+                glbGroupOpt.appendChild(rootOpt);
+
+                glbState.subParts.forEach((entry, key) => {
+                    const opt = document.createElement('option');
+                    opt.value = key;
+                    opt.textContent = `Sub-part: ${entry.label}`;
+                    glbGroupOpt.appendChild(opt);
+                });
+                pivotTargetSelect.appendChild(glbGroupOpt);
+            }
+
+            const roomGroupOpt = document.createElement('optgroup');
+            roomGroupOpt.label = 'Room Sub-Part Pivots';
+            Object.entries(builtInPivots).forEach(([key, info]) => {
+                const opt = document.createElement('option');
+                opt.value = key;
+                opt.textContent = info.label;
+                roomGroupOpt.appendChild(opt);
+            });
+            pivotTargetSelect.appendChild(roomGroupOpt);
+
+            pivotTargetSelect.value = glbState.activePivotKey;
+        }
+
+        function updateGlbStatus(fileName, scaledSize, scaleFactor, placementKey) {
+            const fmt = n => n.toFixed(2);
+            const placeLabel = (GLB_PLACEMENTS[placementKey] || GLB_PLACEMENTS.table).label;
+            glbStatusEl.innerHTML =
+                `<div class="text-amber-300 font-medium truncate" title="${fileName}">${fileName}</div>` +
+                `<div>Box3: <span class="text-zinc-200">${fmt(scaledSize.x)} &times; ${fmt(scaledSize.y)} &times; ${fmt(scaledSize.z)}m</span></div>` +
+                `<div>Scale: <span class="text-zinc-200">&times;${scaleFactor.toFixed(3)}</span> &bull; ${placeLabel}</div>`;
+        }
+
+        function disposeObject3D(obj) {
+            obj.traverse(child => {
+                if (child.geometry) child.geometry.dispose();
+                if (child.material) {
+                    const mats = Array.isArray(child.material) ? child.material : [child.material];
+                    mats.forEach(m => {
+                        if (!m) return;
+                        Object.values(m).forEach(val => {
+                            if (val && val.isTexture) val.dispose();
+                        });
+                        m.dispose();
+                    });
+                }
+            });
+        }
+
+        function clearGLB() {
+            if (pivotAxesHelper.parent) pivotAxesHelper.parent.remove(pivotAxesHelper);
+            if (glbState.rootPivot) {
+                scene.remove(glbState.rootPivot);
+                disposeObject3D(glbState.rootPivot);
+                glbState.rootPivot = null;
+                glbState.modelRoot = null;
+            }
+            if (glbState.objectUrl) {
+                URL.revokeObjectURL(glbState.objectUrl);
+                glbState.objectUrl = null;
+            }
+            glbState.fileName = '';
+            glbState.subParts.clear();
+            glbState.activePivotKey = 'builtin:tv';
+            clearGlbBtn.classList.add('hidden');
+            glbStatusEl.innerHTML = 'Drop a <span class="text-zinc-200">.glb</span> anywhere or click above to auto-center &amp; scale via <span class="text-amber-300">Box3</span>.';
+            rebuildPivotDropdown();
+            setActiveAxis('y');
+        }
+
+        function recalibrateCurrentGLB(placementKey) {
+            if (!glbState.modelRoot || !glbState.rootPivot) return;
+            if (pivotAxesHelper.parent) pivotAxesHelper.parent.remove(pivotAxesHelper);
+
+            // Reset any active sub-part pivot rotations so Box3 measures canonical bounds
+            glbState.subParts.forEach(entry => {
+                if (entry.pivotGroup && entry.pivotGroup.userData.baseRotation) {
+                    entry.pivotGroup.rotation.copy(entry.pivotGroup.userData.baseRotation);
+                }
+            });
+
+            const modelRoot = glbState.modelRoot;
+            scene.remove(glbState.rootPivot);
+            glbState.rootPivot.remove(modelRoot);
+
+            const { rootPivot, scaledSize, scaleFactor } = calibrateModelWithBox3(modelRoot, placementKey);
+            glbState.rootPivot = rootPivot;
+            scene.add(rootPivot);
+
+            updateGlbStatus(glbState.fileName, scaledSize, scaleFactor, placementKey);
+            syncPivotSliderFromActive();
+        }
+
+        function loadGLBFromUrl(url, displayName = 'model.glb', options = {}) {
+            const placementKey = options.placement || glbPlacementSelect.value || 'table';
+            glbStatusEl.innerHTML = `<span class="text-amber-300">Loading &amp; calibrating ${displayName}...</span>`;
+
+            return new Promise((resolve, reject) => {
+                gltfLoader.load(
+                    url,
+                    gltf => {
+                        clearGLB();
+                        const modelRoot = gltf.scene || gltf.scenes[0];
+                        if (!modelRoot) {
+                            glbStatusEl.innerHTML = `<span class="text-red-300">GLB contains no scene.</span>`;
+                            reject(new Error('GLB contains no scene'));
+                            return;
+                        }
+
+                        const { rootPivot, scaledSize, scaleFactor } = calibrateModelWithBox3(modelRoot, placementKey, options);
+                        scene.add(rootPivot);
+
+                        glbState.rootPivot = rootPivot;
+                        glbState.modelRoot = modelRoot;
+                        glbState.fileName = displayName;
+                        if (options.isObjectUrl) glbState.objectUrl = url;
+
+                        // Discover meshes / sub-parts for per-part THREE.Group pivoting (up to 24 parts)
+                        let partIdx = 0;
+                        modelRoot.traverse(child => {
+                            if (child.isMesh && partIdx < 24) {
+                                partIdx++;
+                                const label = child.name && child.name.trim() ? child.name.trim() : `Mesh_${partIdx}`;
+                                glbState.subParts.set(`glb:part:${partIdx}`, {
+                                    label,
+                                    object: child,
+                                    pivotGroup: null
+                                });
+                            }
+                        });
+
+                        glbState.activePivotKey = 'glb:root';
+                        clearGlbBtn.classList.remove('hidden');
+                        updateGlbStatus(displayName, scaledSize, scaleFactor, placementKey);
+                        rebuildPivotDropdown();
+                        setActiveAxis('y');
+
+                        resolve({ rootPivot, modelRoot, scaledSize, scaleFactor });
+                    },
+                    undefined,
+                    err => {
+                        console.error('GLB load error:', err);
+                        glbStatusEl.innerHTML = `<span class="text-red-300">Failed to load ${displayName}</span>`;
+                        reject(err);
+                    }
+                );
+            });
+        }
+
+        function loadGLBFile(file) {
+            if (!file) return;
+            const blobUrl = URL.createObjectURL(file);
+            loadGLBFromUrl(blobUrl, file.name, { isObjectUrl: true }).catch(() => {
+                URL.revokeObjectURL(blobUrl);
+            });
+        }
+
+        // UI event wiring for Calibration & Pivot
+        glbFileInput.addEventListener('change', e => {
+            const file = e.target.files && e.target.files[0];
+            if (file) loadGLBFile(file);
+            e.target.value = '';
+        });
+
+        glbPlacementSelect.addEventListener('change', e => {
+            recalibrateCurrentGLB(e.target.value);
+        });
+
+        clearGlbBtn.addEventListener('click', () => {
+            clearGLB();
+        });
+
+        pivotTargetSelect.addEventListener('change', e => {
+            glbState.activePivotKey = e.target.value;
+            const builtIn = builtInPivots[glbState.activePivotKey];
+            if (builtIn && builtIn.defaultAxis) {
+                setActiveAxis(builtIn.defaultAxis);
+            } else {
+                syncPivotSliderFromActive();
+            }
+        });
+
+        pivotAxisBtns.forEach(btn => {
+            btn.addEventListener('click', () => setActiveAxis(btn.dataset.axis));
+        });
+
+        pivotAngleSlider.addEventListener('input', e => {
+            const deg = Number(e.target.value);
+            pivotAngleVal.innerHTML = `${deg}&deg;`;
+            const active = getActivePivotGroup();
+            if (!active) return;
+            const baseRot = active.userData.baseRotation || new THREE.Euler();
+            active.rotation[glbState.activeAxis] = baseRot[glbState.activeAxis] + THREE.MathUtils.degToRad(deg);
+        });
+
+        resetPivotBtn.addEventListener('click', () => {
+            const active = getActivePivotGroup();
+            if (!active) return;
+            const baseRot = active.userData.baseRotation || new THREE.Euler();
+            active.rotation.copy(baseRot);
+            syncPivotSliderFromActive();
+        });
+
+        togglePivotAxes.addEventListener('change', () => {
+            attachAxesToActivePivot();
+        });
+
+        // Drag & Drop .glb/.gltf anywhere on the viewport
+        let dragDepth = 0;
+        window.addEventListener('dragenter', e => {
+            e.preventDefault();
+            dragDepth++;
+            dropOverlay.style.opacity = '1';
+        });
+        window.addEventListener('dragover', e => {
+            e.preventDefault();
+        });
+        window.addEventListener('dragleave', e => {
+            e.preventDefault();
+            dragDepth = Math.max(0, dragDepth - 1);
+            if (dragDepth === 0) dropOverlay.style.opacity = '0';
+        });
+        window.addEventListener('drop', e => {
+            e.preventDefault();
+            dragDepth = 0;
+            dropOverlay.style.opacity = '0';
+            const files = e.dataTransfer && e.dataTransfer.files;
+            if (!files || !files.length) return;
+            const glbFile = Array.from(files).find(f => /\.(glb|gltf)$/i.test(f.name));
+            if (glbFile) {
+                loadGLBFile(glbFile);
+            } else {
+                glbStatusEl.innerHTML = `<span class="text-red-300">Please drop a .glb or .gltf file.</span>`;
+            }
+        });
+
+        // Initialize pivot UI and optional ?glb=<url> auto-load
+        rebuildPivotDropdown();
+        syncPivotSliderFromActive();
+
+        const initialGlbUrl = new URLSearchParams(window.location.search).get('glb');
+        if (initialGlbUrl) {
+            const nameFromUrl = initialGlbUrl.split('/').pop() || 'model.glb';
+            loadGLBFromUrl(initialGlbUrl, nameFromUrl).catch(() => {});
+        }
+
+        // Expose calibration & pivot API for programmatic use
+        window.roomApp = {
+            scene,
+            camera,
+            renderer,
+            loadGLBFromUrl,
+            calibrateModelWithBox3,
+            ensurePartPivot,
+            clearGLB,
+            getActivePivot: getActivePivotGroup
+        };
+
+        // =========================================================================
+        // 10. ANIMATION LOOP
         // =========================================================================
 
         const clock = new THREE.Clock();
