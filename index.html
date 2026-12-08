@@ -180,6 +180,7 @@
     <script type="module">
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
         // =========================================================================
         // 1. PROCEDURAL TEXTURE GENERATORS (Zero external image URLs)
@@ -422,12 +423,20 @@
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.05;
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.08;
-        renderer.outputColorSpace = THREE.SRGBColorSpace;
         container.appendChild(renderer.domElement);
+
+        // Physically based Image-Based Lighting (RoomEnvironment via PMREM)
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const roomEnvironment = new RoomEnvironment(renderer);
+        const envRenderTarget = pmremGenerator.fromScene(roomEnvironment, 0.04);
+        scene.environment = envRenderTarget.texture;
+        roomEnvironment.dispose();
+        pmremGenerator.dispose();
 
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
@@ -1189,70 +1198,117 @@
         createYellowChair(1.26, 0.85, -Math.PI / 2 + 0.22);
 
         // =========================================================================
-        // 7. LIGHTING SYSTEM (Warm Office, Bright Daylight, Evening Ambient)
+        // 7. LIGHTING & SHADOW SYSTEM (RoomEnvironment IBL + Soft Shadows)
         // =========================================================================
 
-        const hemiLight = new THREE.HemisphereLight(0xfff4e0, 0xc7b99e, 0.72);
+        const hemiLight = new THREE.HemisphereLight(0xfff4e0, 0xc7b99e, 0.38);
         scene.add(hemiLight);
 
-        const mainLight1 = new THREE.PointLight(0xffeacc, 14.0, 12, 1.5);
+        // Key architectural directional light for crisp, soft floor & furniture shadows
+        const keyDirLight = new THREE.DirectionalLight(0xfff1dc, 1.15);
+        keyDirLight.position.set(2.4, 4.4, 1.8);
+        keyDirLight.target.position.set(0.0, 0.5, -0.3);
+        keyDirLight.castShadow = true;
+        keyDirLight.shadow.mapSize.set(2048, 2048);
+        keyDirLight.shadow.camera.near = 0.5;
+        keyDirLight.shadow.camera.far = 12.0;
+        keyDirLight.shadow.camera.left = -3.4;
+        keyDirLight.shadow.camera.right = 3.4;
+        keyDirLight.shadow.camera.top = 3.6;
+        keyDirLight.shadow.camera.bottom = -3.6;
+        keyDirLight.shadow.bias = -0.0004;
+        keyDirLight.shadow.normalBias = 0.02;
+        keyDirLight.shadow.radius = 2.5;
+        scene.add(keyDirLight);
+        scene.add(keyDirLight.target);
+
+        const mainLight1 = new THREE.PointLight(0xffeacc, 10.5, 12, 1.5);
         mainLight1.position.set(0.3, 2.78, -0.6);
         mainLight1.castShadow = true;
         mainLight1.shadow.mapSize.set(1024, 1024);
-        mainLight1.shadow.bias = -0.0006;
+        mainLight1.shadow.bias = -0.0005;
+        mainLight1.shadow.normalBias = 0.025;
+        mainLight1.shadow.radius = 2.5;
         scene.add(mainLight1);
 
-        const mainLight2 = new THREE.PointLight(0xffeed6, 12.5, 12, 1.5);
+        const mainLight2 = new THREE.PointLight(0xffeed6, 9.5, 12, 1.5);
         mainLight2.position.set(0.4, 2.78, 1.1);
         mainLight2.castShadow = true;
         mainLight2.shadow.mapSize.set(1024, 1024);
-        mainLight2.shadow.bias = -0.0006;
+        mainLight2.shadow.bias = -0.0005;
+        mainLight2.shadow.normalBias = 0.025;
+        mainLight2.shadow.radius = 2.5;
         scene.add(mainLight2);
 
-        // Soft exterior corridor light shining through glass partitions
-        const corridorLight = new THREE.PointLight(0xf6f8ff, 9.0, 14, 1.4);
+        // Soft fill light from outside the glass partitions
+        const corridorLight = new THREE.PointLight(0xf6f8ff, 6.5, 14, 1.4);
         corridorLight.position.set(1.6, 2.7, -4.0);
         scene.add(corridorLight);
+
+        // Sync RoomEnvironment reflection & diffuse IBL intensity across all PBR materials
+        function applyEnvMapIntensity(intensity) {
+            scene.traverse(obj => {
+                if (!obj.isMesh || !obj.material) return;
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                mats.forEach(mat => {
+                    if ('envMapIntensity' in mat) {
+                        mat.envMapIntensity = intensity;
+                    }
+                });
+            });
+            tvScreenOffMat.envMapIntensity = intensity;
+            tvScreenOnMat.envMapIntensity = intensity * 0.4;
+        }
 
         function applyLightingMode(mode) {
             if (mode === 'warm') {
                 hemiLight.color.setHex(0xfff4e0);
                 hemiLight.groundColor.setHex(0xc7b99e);
-                hemiLight.intensity = 0.72;
+                hemiLight.intensity = 0.38;
+                keyDirLight.color.setHex(0xfff1dc);
+                keyDirLight.intensity = 1.15;
                 mainLight1.color.setHex(0xffeacc);
-                mainLight1.intensity = 14.0;
+                mainLight1.intensity = 10.5;
                 mainLight2.color.setHex(0xffeed6);
-                mainLight2.intensity = 12.5;
-                corridorLight.intensity = 9.0;
+                mainLight2.intensity = 9.5;
+                corridorLight.intensity = 6.5;
                 lightPanelMat.emissive.setHex(0xfff5e0);
                 lightPanelMat.emissiveIntensity = 1.6;
-                renderer.toneMappingExposure = 1.08;
+                renderer.toneMappingExposure = 1.02;
+                applyEnvMapIntensity(0.45);
             } else if (mode === 'daylight') {
                 hemiLight.color.setHex(0xf4f9ff);
                 hemiLight.groundColor.setHex(0xd6d3cd);
-                hemiLight.intensity = 1.05;
+                hemiLight.intensity = 0.58;
+                keyDirLight.color.setHex(0xffffff);
+                keyDirLight.intensity = 1.5;
                 mainLight1.color.setHex(0xffffff);
-                mainLight1.intensity = 16.5;
+                mainLight1.intensity = 12.5;
                 mainLight2.color.setHex(0xf8fbff);
-                mainLight2.intensity = 15.0;
-                corridorLight.intensity = 13.0;
+                mainLight2.intensity = 11.0;
+                corridorLight.intensity = 9.5;
                 lightPanelMat.emissive.setHex(0xf0f7ff);
                 lightPanelMat.emissiveIntensity = 2.0;
-                renderer.toneMappingExposure = 1.16;
+                renderer.toneMappingExposure = 1.08;
+                applyEnvMapIntensity(0.68);
             } else if (mode === 'evening') {
                 hemiLight.color.setHex(0x7c8db0);
                 hemiLight.groundColor.setHex(0x3b352c);
-                hemiLight.intensity = 0.35;
+                hemiLight.intensity = 0.18;
+                keyDirLight.color.setHex(0xffd2a0);
+                keyDirLight.intensity = 0.42;
                 mainLight1.color.setHex(0xffc98b);
-                mainLight1.intensity = 8.5;
+                mainLight1.intensity = 6.8;
                 mainLight2.color.setHex(0xffd29e);
-                mainLight2.intensity = 6.5;
-                corridorLight.intensity = 4.0;
+                mainLight2.intensity = 5.2;
+                corridorLight.intensity = 3.0;
                 lightPanelMat.emissive.setHex(0xffd6a5);
                 lightPanelMat.emissiveIntensity = 0.85;
                 renderer.toneMappingExposure = 0.92;
+                applyEnvMapIntensity(0.20);
             }
         }
+        applyLightingMode('warm');
 
         // =========================================================================
         // 8. INTERACTIVE STATE, CAMERA PRESETS & RAYCASTING
@@ -1432,9 +1488,7 @@
             renderer.render(scene, camera);
         }
 
-        window.onload = function () {
-            animate();
-        };
+        animate();
     </script>
 </body>
 </html>
