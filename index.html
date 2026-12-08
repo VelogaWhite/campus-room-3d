@@ -53,7 +53,8 @@
             border-color: rgba(251, 191, 36, 1) !important;
             box-shadow: 0 2px 10px rgba(245, 158, 11, 0.35);
         }
-        .btn-axis.active {
+        .btn-axis.active,
+        .btn-proj.active {
             background: rgba(245, 158, 11, 0.92) !important;
             color: #18181b !important;
             font-weight: 600;
@@ -61,6 +62,25 @@
         }
         #drop-overlay {
             transition: opacity 0.2s ease;
+        }
+        .spatial-tag {
+            position: absolute;
+            top: 0;
+            left: 0;
+            will-change: transform, opacity;
+            transition: opacity 0.2s ease;
+        }
+        .spatial-tag-btn {
+            background: rgba(24, 24, 27, 0.82);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            transition: transform 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+        }
+        .spatial-tag-btn:hover {
+            transform: scale(1.06);
+            border-color: rgba(251, 191, 36, 0.85);
+            background: rgba(24, 24, 27, 0.94);
         }
         .toggle-track {
             transition: background-color 0.25s ease;
@@ -84,6 +104,9 @@
     <!-- 3D Viewport Container -->
     <div id="canvas-container"></div>
 
+    <!-- 3D-Projected Floating HTML Status Badges (Spatial UI) -->
+    <div id="spatial-labels-layer" class="fixed inset-0 z-10 pointer-events-none overflow-hidden"></div>
+
     <!-- Floating Collapsible Control Panel (Top-Right) -->
     <div id="control-panel" class="fixed top-4 right-4 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-2xl glass-panel text-zinc-100 shadow-2xl overflow-hidden transition-all duration-300">
         <!-- Header -->
@@ -104,9 +127,17 @@
 
         <!-- Collapsible Body -->
         <div id="panel-body" class="px-4 pb-4 pt-1 space-y-4 max-h-[78vh] overflow-y-auto panel-scroll border-t border-white/10">
-            <!-- Camera Presets -->
-            <div>
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Camera Views</div>
+            <!-- Camera Projection & Presets -->
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Camera Views</span>
+                    <span id="camera-mode-pill" class="text-[10px] font-mono text-amber-300">Perspective</span>
+                </div>
+                <!-- Perspective / Isometric Projection Switcher -->
+                <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-black/30 border border-white/10" id="proj-switcher">
+                    <button data-proj="perspective" class="btn-proj active text-[11px] py-1.5 px-2 rounded-lg text-zinc-200 hover:bg-white/10 border border-transparent transition-all">Perspective</button>
+                    <button data-proj="isometric" class="btn-proj text-[11px] py-1.5 px-2 rounded-lg text-zinc-200 hover:bg-white/10 border border-transparent transition-all">Isometric (Ortho)</button>
+                </div>
                 <div class="grid grid-cols-2 gap-1.5" id="camera-presets">
                     <button data-preset="photo" class="btn-preset active col-span-2 text-xs py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-left flex items-center justify-between">
                         <span>Photo Angle</span>
@@ -141,20 +172,43 @@
                             <div class="toggle-thumb absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-4 shadow"></div>
                         </div>
                     </label>
-                    <!-- Exhaust Fans -->
-                    <label class="flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 cursor-pointer transition-colors">
-                        <span class="text-xs font-medium text-zinc-200">Exhaust Fans</span>
-                        <div class="relative">
-                            <input type="checkbox" id="toggle-fans" checked class="sr-only peer">
-                            <div class="toggle-track w-9 h-5 bg-zinc-700 peer-checked:bg-amber-500 rounded-full"></div>
-                            <div class="toggle-thumb absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-4 shadow"></div>
+                    <!-- Exhaust Fans + RPM Slider -->
+                    <div class="rounded-xl bg-white/5 border border-white/5 overflow-hidden">
+                        <label class="flex items-center justify-between p-2 hover:bg-white/10 cursor-pointer transition-colors">
+                            <span class="text-xs font-medium text-zinc-200">Exhaust Fans</span>
+                            <div class="relative">
+                                <input type="checkbox" id="toggle-fans" checked class="sr-only peer">
+                                <div class="toggle-track w-9 h-5 bg-zinc-700 peer-checked:bg-amber-500 rounded-full"></div>
+                                <div class="toggle-thumb absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-4 shadow"></div>
+                            </div>
+                        </label>
+                        <div class="px-2.5 pb-2.5 pt-1 border-t border-white/5 space-y-1">
+                            <div class="flex items-center justify-between text-[10px]">
+                                <span class="text-zinc-400">Fan Speed</span>
+                                <span id="fan-rpm-val" class="font-mono text-amber-300">900 RPM</span>
+                            </div>
+                            <input type="range" id="fan-rpm-slider" min="0" max="2400" step="50" value="900" class="w-full accent-amber-400 cursor-pointer h-1.5 bg-zinc-700 rounded-lg">
+                            <div class="flex justify-between text-[9px] text-zinc-500 font-mono">
+                                <span>0</span>
+                                <span>1200</span>
+                                <span>2400</span>
+                            </div>
                         </div>
-                    </label>
+                    </div>
                     <!-- Wall Cutaway -->
                     <label class="flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 cursor-pointer transition-colors">
                         <span class="text-xs font-medium text-zinc-200">Wall Cutaway</span>
                         <div class="relative">
                             <input type="checkbox" id="toggle-cutaway" class="sr-only peer">
+                            <div class="toggle-track w-9 h-5 bg-zinc-700 peer-checked:bg-amber-500 rounded-full"></div>
+                            <div class="toggle-thumb absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-4 shadow"></div>
+                        </div>
+                    </label>
+                    <!-- Spatial 3D Tags -->
+                    <label class="flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 cursor-pointer transition-colors">
+                        <span class="text-xs font-medium text-zinc-200">Spatial Status Tags</span>
+                        <div class="relative">
+                            <input type="checkbox" id="toggle-spatial-tags" checked class="sr-only peer">
                             <div class="toggle-track w-9 h-5 bg-zinc-700 peer-checked:bg-amber-500 rounded-full"></div>
                             <div class="toggle-thumb absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-4 shadow"></div>
                         </div>
@@ -487,9 +541,34 @@
         const scene = new THREE.Scene();
         scene.background = new THREE.Color('#22201d');
 
-        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 60);
+        const initAspect = window.innerWidth / window.innerHeight;
+        const perspectiveCamera = new THREE.PerspectiveCamera(50, initAspect, 0.1, 60);
         // Default "Photo Angle": front-left-center looking toward back-right glass corner
-        camera.position.set(-0.28, 1.48, 2.38);
+        perspectiveCamera.position.set(-0.28, 1.48, 2.38);
+
+        // True Orthographic Isometric Camera for Perspective <-> Isometric switching
+        const ORTHO_FRUSTUM = 6.2;
+        const orthoCamera = new THREE.OrthographicCamera(
+            (-ORTHO_FRUSTUM * initAspect) / 2,
+            (ORTHO_FRUSTUM * initAspect) / 2,
+            ORTHO_FRUSTUM / 2,
+            -ORTHO_FRUSTUM / 2,
+            -25,
+            60
+        );
+        orthoCamera.position.set(-5.2, 4.8, 5.4);
+        orthoCamera.zoom = 1.0;
+        orthoCamera.updateProjectionMatrix();
+
+        function updateOrthoFrustum(aspect) {
+            orthoCamera.left = (-ORTHO_FRUSTUM * aspect) / 2;
+            orthoCamera.right = (ORTHO_FRUSTUM * aspect) / 2;
+            orthoCamera.top = ORTHO_FRUSTUM / 2;
+            orthoCamera.bottom = -ORTHO_FRUSTUM / 2;
+            orthoCamera.updateProjectionMatrix();
+        }
+
+        let activeCamera = perspectiveCamera;
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         renderer.setSize(window.innerWidth, window.innerHeight);
@@ -509,12 +588,14 @@
         roomEnvironment.dispose();
         pmremGenerator.dispose();
 
-        const controls = new OrbitControls(camera, renderer.domElement);
+        const controls = new OrbitControls(activeCamera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.06;
         controls.target.set(0.32, 1.18, -1.15);
         controls.minDistance = 0.6;
         controls.maxDistance = 12.5;
+        controls.minZoom = 0.45;
+        controls.maxZoom = 4.5;
         controls.maxPolarAngle = Math.PI * 0.495; // Prevent going below floor
         controls.update();
 
@@ -1405,59 +1486,143 @@
         applyLightingMode('warm');
 
         // =========================================================================
-        // 8. INTERACTIVE STATE, CAMERA PRESETS & RAYCASTING
+        // 8. INTERACTIVE STATE, CAMERA PROJECTION, FOCUS LERP & RAYCASTING
         // =========================================================================
 
         const state = {
             tvOn: false,
             doorOpen: false,
             fansRunning: true,
-            cutaway: false
+            fanRpm: 900,
+            currentFanRadPerSec: 0,
+            cutaway: false,
+            projection: 'perspective', // 'perspective' | 'isometric'
+            showSpatialTags: true
         };
+
+        // Map 0..2400 RPM to smooth, aliasing-free visual rad/s (stays below 5-blade 60fps Nyquist limit)
+        function rpmToVisualRadPerSec(rpm) {
+            return (Math.max(0, Math.min(2400, rpm)) / 2400) * 24.0;
+        }
 
         const cameraPresets = {
             photo: {
                 pos: new THREE.Vector3(-0.28, 1.48, 2.38),
                 target: new THREE.Vector3(0.32, 1.18, -1.15),
-                cutaway: false
+                cutaway: false,
+                projection: 'perspective',
+                orthoZoom: 1.0
             },
             isometric: {
-                pos: new THREE.Vector3(-4.6, 4.4, 4.8),
+                pos: new THREE.Vector3(-5.2, 4.8, 5.4),
                 target: new THREE.Vector3(0.2, 0.9, -0.3),
-                cutaway: true
+                cutaway: true,
+                projection: 'isometric',
+                orthoZoom: 1.0
             },
             seat: {
                 pos: new THREE.Vector3(-0.32, 1.12, 0.72),
                 target: new THREE.Vector3(0.42, 1.45, -1.96),
-                cutaway: false
+                cutaway: false,
+                projection: 'perspective',
+                orthoZoom: 1.45
             },
             whiteboard: {
                 pos: new THREE.Vector3(0.65, 1.38, 0.25),
                 target: new THREE.Vector3(-1.58, 1.24, -0.05),
-                cutaway: false
+                cutaway: false,
+                projection: 'perspective',
+                orthoZoom: 1.6
             },
             tvdoor: {
                 pos: new THREE.Vector3(-0.45, 1.35, 0.55),
                 target: new THREE.Vector3(1.15, 1.32, -1.95),
-                cutaway: false
+                cutaway: false,
+                projection: 'perspective',
+                orthoZoom: 1.45
             }
         };
 
         let isTransitioning = false;
         const targetCamPos = new THREE.Vector3();
         const targetLookAt = new THREE.Vector3();
+        let targetOrthoZoom = 1.0;
+
+        const cameraModePill = document.getElementById('camera-mode-pill');
+
+        function setCutaway(enabled) {
+            state.cutaway = enabled;
+            cutawayGroup.visible = !state.cutaway;
+            document.getElementById('toggle-cutaway').checked = state.cutaway;
+        }
+
+        function setProjectionMode(mode, { animateToDefault = false } = {}) {
+            if (mode !== 'perspective' && mode !== 'isometric') return;
+            const prevCamera = activeCamera;
+            const prevPos = prevCamera.position.clone();
+            const prevTarget = controls.target.clone();
+
+            state.projection = mode;
+            activeCamera = mode === 'isometric' ? orthoCamera : perspectiveCamera;
+
+            // Keep spatial continuity from current viewpoint before any lerp starts
+            activeCamera.position.copy(prevPos);
+            activeCamera.lookAt(prevTarget);
+            if (activeCamera === orthoCamera) {
+                updateOrthoFrustum(window.innerWidth / window.innerHeight);
+            } else {
+                perspectiveCamera.aspect = window.innerWidth / window.innerHeight;
+                perspectiveCamera.updateProjectionMatrix();
+            }
+
+            controls.object = activeCamera;
+            controls.target.copy(prevTarget);
+            controls.update();
+
+            // Sync UI switcher buttons & pill
+            document.querySelectorAll('#proj-switcher .btn-proj').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.proj === mode);
+            });
+            cameraModePill.textContent = mode === 'isometric' ? 'Isometric' : 'Perspective';
+
+            if (animateToDefault) {
+                if (mode === 'isometric') {
+                    setCutaway(true);
+                    focusCameraLerp(cameraPresets.isometric.pos, cameraPresets.isometric.target, { orthoZoom: 1.0 });
+                } else {
+                    setCutaway(false);
+                    focusCameraLerp(cameraPresets.photo.pos, cameraPresets.photo.target, { orthoZoom: 1.0 });
+                }
+            }
+        }
+
+        /** Smoothly lerp active camera position, OrbitControls target, and ortho zoom */
+        function focusCameraLerp(pos, target, options = {}) {
+            if (options.projection && options.projection !== state.projection) {
+                setProjectionMode(options.projection);
+            }
+            if (typeof options.cutaway === 'boolean') {
+                setCutaway(options.cutaway);
+            }
+            if (state.projection === 'isometric' && options.isoPos) {
+                targetCamPos.copy(options.isoPos);
+            } else {
+                targetCamPos.copy(pos);
+            }
+            targetLookAt.copy(target);
+            targetOrthoZoom = options.orthoZoom ?? 1.0;
+            isTransitioning = true;
+        }
 
         function goToPreset(name) {
             const p = cameraPresets[name];
             if (!p) return;
-            targetCamPos.copy(p.pos);
-            targetLookAt.copy(p.target);
-            isTransitioning = true;
 
-            // Sync cutaway automatically for Isometric Cutaway preset
-            state.cutaway = p.cutaway;
-            cutawayGroup.visible = !state.cutaway;
-            document.getElementById('toggle-cutaway').checked = state.cutaway;
+            focusCameraLerp(p.pos, p.target, {
+                projection: p.projection,
+                cutaway: p.cutaway,
+                orthoZoom: p.orthoZoom
+            });
 
             // Update active button state
             document.querySelectorAll('.btn-preset').forEach(btn => {
@@ -1485,12 +1650,13 @@
 
             pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
             pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-            raycaster.setFromCamera(pointer, camera);
+            raycaster.setFromCamera(pointer, activeCamera);
 
             const hits = raycaster.intersectObjects(slidingDoorGroup.children, true);
             if (hits.length > 0) {
                 state.doorOpen = !state.doorOpen;
                 document.getElementById('toggle-door').checked = state.doorOpen;
+                updateSpatialTagStatuses();
             }
         });
 
@@ -1508,6 +1674,17 @@
             collapseBtn.style.transform = panelOpen ? 'rotate(0deg)' : 'rotate(-90deg)';
         });
 
+        // Perspective / Isometric switcher buttons
+        document.querySelectorAll('#proj-switcher .btn-proj').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const mode = btn.dataset.proj;
+                setProjectionMode(mode, { animateToDefault: true });
+                document.querySelectorAll('.btn-preset').forEach(pBtn => {
+                    pBtn.classList.toggle('active', pBtn.dataset.preset === (mode === 'isometric' ? 'isometric' : 'photo'));
+                });
+            });
+        });
+
         // Camera preset buttons
         document.querySelectorAll('.btn-preset').forEach(btn => {
             btn.addEventListener('click', () => goToPreset(btn.dataset.preset));
@@ -1517,22 +1694,54 @@
         document.getElementById('toggle-tv').addEventListener('change', e => {
             state.tvOn = e.target.checked;
             tvScreen.material = state.tvOn ? tvScreenOnMat : tvScreenOffMat;
+            updateSpatialTagStatuses();
         });
 
         // Slide Door toggle
         document.getElementById('toggle-door').addEventListener('change', e => {
             state.doorOpen = e.target.checked;
+            updateSpatialTagStatuses();
         });
 
-        // Exhaust Fans toggle
-        document.getElementById('toggle-fans').addEventListener('change', e => {
+        // Exhaust Fans toggle & RPM slider (two-way sync)
+        const toggleFansEl = document.getElementById('toggle-fans');
+        const fanRpmSlider = document.getElementById('fan-rpm-slider');
+        const fanRpmValEl = document.getElementById('fan-rpm-val');
+
+        function syncFanUI() {
+            const effectiveRpm = state.fansRunning ? state.fanRpm : 0;
+            fanRpmValEl.textContent = state.fansRunning ? `${state.fanRpm} RPM` : `OFF (${state.fanRpm} RPM)`;
+            fanRpmSlider.value = String(state.fanRpm);
+            toggleFansEl.checked = state.fansRunning;
+            fanRpmSlider.classList.toggle('opacity-50', !state.fansRunning);
+            updateSpatialTagStatuses();
+        }
+
+        toggleFansEl.addEventListener('change', e => {
             state.fansRunning = e.target.checked;
+            if (state.fansRunning && state.fanRpm === 0) {
+                state.fanRpm = 600;
+            }
+            syncFanUI();
+        });
+
+        fanRpmSlider.addEventListener('input', e => {
+            const rpm = Number(e.target.value);
+            state.fanRpm = rpm;
+            state.fansRunning = rpm > 0;
+            syncFanUI();
         });
 
         // Wall Cutaway toggle
         document.getElementById('toggle-cutaway').addEventListener('change', e => {
-            state.cutaway = e.target.checked;
-            cutawayGroup.visible = !state.cutaway;
+            setCutaway(e.target.checked);
+        });
+
+        // Spatial 3D Tags toggle
+        const spatialLayerEl = document.getElementById('spatial-labels-layer');
+        document.getElementById('toggle-spatial-tags').addEventListener('change', e => {
+            state.showSpatialTags = e.target.checked;
+            spatialLayerEl.style.display = state.showSpatialTags ? 'block' : 'none';
         });
 
         // Lighting selector
@@ -1540,10 +1749,12 @@
             applyLightingMode(e.target.value);
         });
 
-        // Responsive window resize
+        // Responsive window resize (updates both Perspective and Orthographic cameras)
         window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
+            const aspect = window.innerWidth / window.innerHeight;
+            perspectiveCamera.aspect = aspect;
+            perspectiveCamera.updateProjectionMatrix();
+            updateOrthoFrustum(aspect);
             renderer.setSize(window.innerWidth, window.innerHeight);
         });
 
@@ -1814,6 +2025,7 @@
             glbStatusEl.innerHTML = 'Drop a <span class="text-zinc-200">.glb</span> anywhere or click above to auto-center &amp; scale via <span class="text-amber-300">Box3</span>.';
             rebuildPivotDropdown();
             setActiveAxis('y');
+            updateSpatialTagStatuses();
         }
 
         function recalibrateCurrentGLB(placementKey) {
@@ -1882,6 +2094,7 @@
                         updateGlbStatus(displayName, scaledSize, scaleFactor, placementKey);
                         rebuildPivotDropdown();
                         setActiveAxis('y');
+                        updateSpatialTagStatuses();
 
                         resolve({ rootPivot, modelRoot, scaledSize, scaleFactor });
                     },
@@ -1939,6 +2152,7 @@
             if (!active) return;
             const baseRot = active.userData.baseRotation || new THREE.Euler();
             active.rotation[glbState.activeAxis] = baseRot[glbState.activeAxis] + THREE.MathUtils.degToRad(deg);
+            updateSpatialTagStatuses();
         });
 
         resetPivotBtn.addEventListener('click', () => {
@@ -1947,6 +2161,7 @@
             const baseRot = active.userData.baseRotation || new THREE.Euler();
             active.rotation.copy(baseRot);
             syncPivotSliderFromActive();
+            updateSpatialTagStatuses();
         });
 
         togglePivotAxes.addEventListener('change', () => {
@@ -1982,9 +2197,237 @@
             }
         });
 
-        // Initialize pivot UI and optional ?glb=<url> auto-load
+        // =========================================================================
+        // 9C. SPATIAL 3D HTML STATUS TAGS (3D -> 2D Projection + Click Focus Lerp)
+        // =========================================================================
+
+        const _projVec = new THREE.Vector3();
+        const _anchorWorld = new THREE.Vector3();
+
+        const spatialTags = [
+            {
+                id: 'tv',
+                title: 'Smart TV',
+                getWorldPos: out => {
+                    tvHeadPivot.getWorldPosition(out);
+                    out.y += 0.58;
+                    return out;
+                },
+                getStatus: () => ({
+                    text: state.tvOn ? 'ON' : 'OFF',
+                    dotClass: state.tvOn ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]' : 'bg-zinc-500'
+                }),
+                onFocus: () => {
+                    focusCameraLerp(
+                        new THREE.Vector3(0.18, 1.56, -0.22),
+                        new THREE.Vector3(0.42, 1.58, -1.96),
+                        {
+                            isoPos: new THREE.Vector3(-3.8, 3.6, 3.6),
+                            orthoZoom: 2.05
+                        }
+                    );
+                }
+            },
+            {
+                id: 'fans',
+                title: 'Exhaust Fans',
+                getWorldPos: out => out.set(2.12, 2.48, -1.50),
+                getStatus: () => ({
+                    text: state.fansRunning ? `${state.fanRpm} RPM` : 'OFF',
+                    dotClass: state.fansRunning ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]' : 'bg-zinc-500'
+                }),
+                onFocus: () => {
+                    focusCameraLerp(
+                        new THREE.Vector3(0.40, 1.98, -0.55),
+                        new THREE.Vector3(2.18, 2.58, -1.50),
+                        {
+                            isoPos: new THREE.Vector3(-3.6, 4.2, 3.8),
+                            orthoZoom: 2.1
+                        }
+                    );
+                }
+            },
+            {
+                id: 'door',
+                title: 'Glass Door',
+                getWorldPos: out => {
+                    slidingDoorGroup.getWorldPosition(out);
+                    out.x -= 0.06;
+                    out.y += 1.65;
+                    return out;
+                },
+                getStatus: () => ({
+                    text: state.doorOpen ? 'OPEN' : 'CLOSED',
+                    dotClass: state.doorOpen ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.9)]' : 'bg-zinc-400'
+                }),
+                onFocus: () => {
+                    const doorZ = slidingDoorGroup.position.z;
+                    focusCameraLerp(
+                        new THREE.Vector3(0.32, 1.38, -0.45),
+                        new THREE.Vector3(2.15, 1.25, doorZ),
+                        {
+                            isoPos: new THREE.Vector3(-3.6, 3.4, 3.4),
+                            orthoZoom: 1.9
+                        }
+                    );
+                }
+            },
+            {
+                id: 'whiteboard',
+                title: 'Whiteboard',
+                getWorldPos: out => {
+                    wbBoardPivot.getWorldPosition(out);
+                    out.y += 0.72;
+                    return out;
+                },
+                getStatus: () => {
+                    const tiltDeg = Math.round(THREE.MathUtils.radToDeg(wbBoardPivot.rotation.x));
+                    return {
+                        text: tiltDeg !== 0 ? `Tilt ${tiltDeg}°` : 'Ready',
+                        dotClass: tiltDeg !== 0 ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]' : 'bg-emerald-400'
+                    };
+                },
+                onFocus: () => {
+                    focusCameraLerp(
+                        new THREE.Vector3(0.55, 1.35, 0.15),
+                        new THREE.Vector3(-1.58, 1.26, -0.05),
+                        {
+                            isoPos: new THREE.Vector3(-4.2, 3.8, 4.2),
+                            orthoZoom: 1.8
+                        }
+                    );
+                }
+            },
+            {
+                id: 'table',
+                title: 'Table',
+                getWorldPos: out => {
+                    if (glbState.rootPivot) {
+                        glbState.rootPivot.getWorldPosition(out);
+                        out.y += (glbPlacementSelect.value === 'floor' ? 1.75 : 0.78);
+                        return out;
+                    }
+                    return out.set(0.45, 0.96, 0.35);
+                },
+                getStatus: () => {
+                    if (glbState.rootPivot) {
+                        const shortName = glbState.fileName.length > 14
+                            ? glbState.fileName.slice(0, 12) + '…'
+                            : glbState.fileName;
+                        return {
+                            text: shortName || 'GLB',
+                            dotClass: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]'
+                        };
+                    }
+                    return {
+                        text: '4 Seats',
+                        dotClass: 'bg-amber-300'
+                    };
+                },
+                onFocus: () => {
+                    const targetY = glbState.rootPivot
+                        ? (glbPlacementSelect.value === 'floor' ? 0.75 : 1.05)
+                        : 0.82;
+                    focusCameraLerp(
+                        new THREE.Vector3(-0.48, 1.48, 1.62),
+                        new THREE.Vector3(0.45, targetY, 0.35),
+                        {
+                            isoPos: new THREE.Vector3(-3.8, 3.8, 4.0),
+                            orthoZoom: 2.15
+                        }
+                    );
+                }
+            }
+        ];
+
+        // Create DOM elements for floating 3D status tags
+        spatialTags.forEach(tag => {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'spatial-tag';
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'spatial-tag-btn pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] text-zinc-100 shadow-lg cursor-pointer whitespace-nowrap';
+            btn.title = `Click to zoom & focus on ${tag.title}`;
+
+            const dot = document.createElement('span');
+            dot.className = 'w-2 h-2 rounded-full shrink-0';
+
+            const label = document.createElement('span');
+            label.className = 'font-medium text-zinc-100';
+            label.textContent = tag.title;
+
+            const sep = document.createElement('span');
+            sep.className = 'text-zinc-500';
+            sep.textContent = '•';
+
+            const statusSpan = document.createElement('span');
+            statusSpan.className = 'font-mono text-[10px] text-amber-300';
+
+            btn.append(dot, label, sep, statusSpan);
+
+            const stem = document.createElement('div');
+            stem.className = 'w-px h-3 bg-white/35 mx-auto pointer-events-none';
+
+            wrapper.append(btn, stem);
+            spatialLayerEl.appendChild(wrapper);
+
+            btn.addEventListener('click', e => {
+                e.stopPropagation();
+                document.querySelectorAll('.btn-preset').forEach(pBtn => pBtn.classList.remove('active'));
+                tag.onFocus();
+            });
+
+            tag.el = wrapper;
+            tag.dotEl = dot;
+            tag.labelEl = label;
+            tag.statusEl = statusSpan;
+        });
+
+        function updateSpatialTagStatuses() {
+            spatialTags.forEach(tag => {
+                if (!tag.el) return;
+                if (tag.id === 'table') {
+                    tag.labelEl.textContent = glbState.rootPivot ? 'GLB Model' : 'Table';
+                }
+                const { text, dotClass } = tag.getStatus();
+                tag.statusEl.textContent = text;
+                tag.dotEl.className = `w-2 h-2 rounded-full shrink-0 ${dotClass}`;
+            });
+        }
+
+        function updateSpatialTagPositions() {
+            if (!state.showSpatialTags) return;
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+
+            spatialTags.forEach(tag => {
+                tag.getWorldPos(_anchorWorld);
+                _projVec.copy(_anchorWorld).project(activeCamera);
+
+                // Hide when behind camera or outside clip frustum
+                const inView = _projVec.z >= -1 && _projVec.z <= 1 &&
+                    _projVec.x >= -1.08 && _projVec.x <= 1.08 &&
+                    _projVec.y >= -1.08 && _projVec.y <= 1.08;
+
+                if (!inView) {
+                    tag.el.style.opacity = '0';
+                    tag.el.style.pointerEvents = 'none';
+                    return;
+                }
+
+                const x = (_projVec.x * 0.5 + 0.5) * width;
+                const y = (-_projVec.y * 0.5 + 0.5) * height;
+                tag.el.style.opacity = '1';
+                tag.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            });
+        }
+
+        // Initialize pivot UI, fan readout, spatial tags, and optional ?glb=<url> auto-load
         rebuildPivotDropdown();
         syncPivotSliderFromActive();
+        syncFanUI();
+        updateSpatialTagStatuses();
 
         const initialGlbUrl = new URLSearchParams(window.location.search).get('glb');
         if (initialGlbUrl) {
@@ -1992,10 +2435,14 @@
             loadGLBFromUrl(initialGlbUrl, nameFromUrl).catch(() => {});
         }
 
-        // Expose calibration & pivot API for programmatic use
+        // Expose calibration, pivot, camera & spatial API for programmatic use
         window.roomApp = {
             scene,
-            camera,
+            perspectiveCamera,
+            orthoCamera,
+            getActiveCamera: () => activeCamera,
+            setProjectionMode,
+            focusCameraLerp,
             renderer,
             loadGLBFromUrl,
             calibrateModelWithBox3,
@@ -2014,12 +2461,22 @@
             requestAnimationFrame(animate);
             const dt = Math.min(clock.getDelta(), 0.05);
 
-            // Smooth camera preset transition
+            // Smooth camera preset / focus zoom lerp (supports both Perspective & Isometric Ortho)
             if (isTransitioning) {
-                camera.position.lerp(targetCamPos, 1 - Math.exp(-5.5 * dt));
-                controls.target.lerp(targetLookAt, 1 - Math.exp(-5.5 * dt));
-                if (camera.position.distanceTo(targetCamPos) < 0.015 &&
-                    controls.target.distanceTo(targetLookAt) < 0.015) {
+                const lerpAlpha = 1 - Math.exp(-5.5 * dt);
+                activeCamera.position.lerp(targetCamPos, lerpAlpha);
+                controls.target.lerp(targetLookAt, lerpAlpha);
+
+                let zoomDone = true;
+                if (activeCamera === orthoCamera) {
+                    orthoCamera.zoom += (targetOrthoZoom - orthoCamera.zoom) * lerpAlpha;
+                    orthoCamera.updateProjectionMatrix();
+                    zoomDone = Math.abs(orthoCamera.zoom - targetOrthoZoom) < 0.01;
+                }
+
+                if (activeCamera.position.distanceTo(targetCamPos) < 0.015 &&
+                    controls.target.distanceTo(targetLookAt) < 0.015 &&
+                    zoomDone) {
                     isTransitioning = false;
                 }
             }
@@ -2028,15 +2485,18 @@
             const desiredDoorZ = state.doorOpen ? doorOpenZ : doorClosedZ;
             slidingDoorGroup.position.z += (desiredDoorZ - slidingDoorGroup.position.z) * (1 - Math.exp(-6.5 * dt));
 
-            // Rotate upper-right exhaust fan blades
-            if (state.fansRunning) {
+            // Rotate upper-right exhaust fan blades smoothly according to selected RPM with inertia
+            const targetRadPerSec = state.fansRunning ? rpmToVisualRadPerSec(state.fanRpm) : 0;
+            state.currentFanRadPerSec += (targetRadPerSec - state.currentFanRadPerSec) * (1 - Math.exp(-4.5 * dt));
+            if (state.currentFanRadPerSec > 0.002) {
                 fanBladesList.forEach(hub => {
-                    hub.rotation.x += dt * 7.5;
+                    hub.rotation.x += dt * state.currentFanRadPerSec;
                 });
             }
 
             controls.update();
-            renderer.render(scene, camera);
+            renderer.render(scene, activeCamera);
+            updateSpatialTagPositions();
         }
 
         animate();
