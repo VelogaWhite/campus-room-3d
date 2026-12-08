@@ -289,6 +289,30 @@
         </div>
     </div>
 
+    <!-- Floating Selected Part Inspector (Raycasting Selection Card) -->
+    <div id="selection-card" class="hidden fixed bottom-16 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 w-[min(92vw,420px)] rounded-2xl glass-panel text-zinc-100 shadow-2xl px-4 py-3 border border-amber-400/35">
+        <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] shrink-0"></span>
+                    <span id="sel-name" class="text-xs font-semibold text-zinc-100 truncate">Part Name</span>
+                    <span id="sel-category" class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 shrink-0">Furniture</span>
+                </div>
+                <div id="sel-meta" class="text-[11px] text-zinc-400 mt-1 font-mono truncate">Box3: 0.00 &times; 0.00 &times; 0.00m</div>
+            </div>
+            <button id="btn-deselect" type="button" aria-label="Clear Selection" class="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-zinc-100 transition-colors shrink-0">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+            </button>
+        </div>
+        <div class="flex items-center gap-1.5 mt-2.5">
+            <button id="btn-sel-action" type="button" class="hidden flex-1 text-[11px] py-1.5 px-2.5 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-zinc-950 font-semibold transition-colors">Action</button>
+            <button id="btn-sel-focus" type="button" class="flex-1 text-[11px] py-1.5 px-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-zinc-100 font-medium transition-colors">Focus Zoom (Lerp)</button>
+            <button id="btn-sel-pivot" type="button" class="hidden text-[11px] py-1.5 px-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-amber-400/35 text-amber-200 font-medium transition-colors">Pivot Axes</button>
+        </div>
+    </div>
+
     <!-- Subtle Bottom-Left Interaction Hint -->
     <div class="fixed bottom-4 left-4 z-10 pointer-events-none hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl glass-panel text-[11px] text-zinc-300 shadow-lg">
         <span>Drag to orbit</span>
@@ -297,7 +321,7 @@
         <span class="opacity-40">&bull;</span>
         <span>Right-drag to pan</span>
         <span class="opacity-40">&bull;</span>
-        <span class="text-amber-300">Click glass door to slide</span>
+        <span class="text-amber-300">Click any 3D part to select</span>
     </div>
 
     <!-- Main Three.js Application -->
@@ -1011,8 +1035,10 @@
 
         // --- Two Circular White Wall-Mounted Exhaust Fans in Upper-Right Transom ---
         const fanBladesList = [];
-        function createExhaustFan(zPos) {
+        const fanGroups = [];
+        function createExhaustFan(zPos, idx) {
             const fanGroup = new THREE.Group();
+            fanGroup.name = `Exhaust_Fan_${idx}`;
             fanGroup.position.set(halfW - 0.02, 2.63, zPos);
 
             const fanWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.4 });
@@ -1055,9 +1081,10 @@
             fanGroup.add(cordKnob);
 
             rightWallGroup.add(fanGroup);
+            fanGroups.push(fanGroup);
         }
-        createExhaustFan(-2.05);
-        createExhaustFan(-0.95);
+        createExhaustFan(-2.05, 1);
+        createExhaustFan(-0.95, 2);
 
         // =========================================================================
         // 5. FURNITURE & PROPS
@@ -1635,31 +1662,6 @@
             isTransitioning = false;
         });
 
-        // Clickable sliding door via Raycaster
-        const raycaster = new THREE.Raycaster();
-        const pointer = new THREE.Vector2();
-        let pointerDownPos = { x: 0, y: 0 };
-
-        renderer.domElement.addEventListener('pointerdown', e => {
-            pointerDownPos = { x: e.clientX, y: e.clientY };
-        });
-
-        renderer.domElement.addEventListener('pointerup', e => {
-            const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-            if (dist > 6) return; // Ignore orbit drags
-
-            pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-            pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-            raycaster.setFromCamera(pointer, activeCamera);
-
-            const hits = raycaster.intersectObjects(slidingDoorGroup.children, true);
-            if (hits.length > 0) {
-                state.doorOpen = !state.doorOpen;
-                document.getElementById('toggle-door').checked = state.doorOpen;
-                updateSpatialTagStatuses();
-            }
-        });
-
         // =========================================================================
         // 9. UI EVENT LISTENERS
         // =========================================================================
@@ -1774,7 +1776,10 @@
         const builtInPivots = {
             'builtin:tv': { label: 'TV Mount Pivot (VESA)', group: tvHeadPivot, defaultAxis: 'y' },
             'builtin:whiteboard': { label: 'Whiteboard Hinge Pivot', group: wbBoardPivot, defaultAxis: 'x' },
-            'builtin:chair0': { label: 'Chair #1 Swivel Pivot', group: chairPivots[0], defaultAxis: 'y' }
+            'builtin:chair0': { label: 'Chair #1 Swivel Pivot', group: chairPivots[0], defaultAxis: 'y' },
+            'builtin:chair1': { label: 'Chair #2 Swivel Pivot', group: chairPivots[1], defaultAxis: 'y' },
+            'builtin:chair2': { label: 'Chair #3 Swivel Pivot', group: chairPivots[2], defaultAxis: 'y' },
+            'builtin:chair3': { label: 'Chair #4 Swivel Pivot', group: chairPivots[3], defaultAxis: 'y' }
         };
 
         const glbState = {
@@ -2394,6 +2399,7 @@
                 tag.statusEl.textContent = text;
                 tag.dotEl.className = `w-2 h-2 rounded-full shrink-0 ${dotClass}`;
             });
+            if (typeof refreshSelectionCard === 'function') refreshSelectionCard();
         }
 
         function updateSpatialTagPositions() {
@@ -2423,6 +2429,376 @@
             });
         }
 
+        // =========================================================================
+        // 9D. RAYCASTING PART SELECTION, HOVER FEEDBACK & 3D BOX3 HIGHLIGHT
+        // =========================================================================
+
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let pointerDownPos = { x: 0, y: 0 };
+
+        const selectionBox = new THREE.Box3();
+        const selectionBoxHelper = new THREE.Box3Helper(selectionBox, 0xfbbf24);
+        selectionBoxHelper.visible = false;
+        scene.add(selectionBoxHelper);
+
+        const selectionCardEl = document.getElementById('selection-card');
+        const selNameEl = document.getElementById('sel-name');
+        const selCategoryEl = document.getElementById('sel-category');
+        const selMetaEl = document.getElementById('sel-meta');
+        const btnDeselect = document.getElementById('btn-deselect');
+        const btnSelAction = document.getElementById('btn-sel-action');
+        const btnSelFocus = document.getElementById('btn-sel-focus');
+        const btnSelPivot = document.getElementById('btn-sel-pivot');
+
+        let selectedEntry = null;
+
+        function computeCleanBox3(obj, targetBox) {
+            const prevAxesParent = pivotAxesHelper.parent;
+            if (prevAxesParent) prevAxesParent.remove(pivotAxesHelper);
+            obj.updateMatrixWorld(true);
+            targetBox.setFromObject(obj);
+            if (prevAxesParent) prevAxesParent.add(pivotAxesHelper);
+            return targetBox;
+        }
+
+        function isAttachedToScene(obj) {
+            let cur = obj;
+            while (cur) {
+                if (cur === scene) return true;
+                cur = cur.parent;
+            }
+            return false;
+        }
+
+        function focusOnSelectedObject(obj) {
+            const b = computeCleanBox3(obj, new THREE.Box3());
+            const center = b.getCenter(new THREE.Vector3());
+            const size = b.getSize(new THREE.Vector3());
+            const radius = Math.max(size.length() * 0.5, 0.35);
+
+            // Aim from room-interior side so walls do not block the view
+            const camDir = new THREE.Vector3(
+                center.x > 0.6 ? -1.0 : (center.x < -0.6 ? 1.0 : -0.45),
+                0.42,
+                center.z < -0.8 ? 1.15 : 0.95
+            ).normalize();
+            const dist = Math.min(Math.max(radius * 2.35, 1.1), 3.4);
+            const pos = center.clone().addScaledVector(camDir, dist);
+            pos.x = THREE.MathUtils.clamp(pos.x, -1.85, 1.85);
+            pos.y = THREE.MathUtils.clamp(pos.y, 0.75, 2.55);
+            pos.z = THREE.MathUtils.clamp(pos.z, -2.15, 2.25);
+
+            focusCameraLerp(pos, center, {
+                isoPos: new THREE.Vector3(-4.0, 3.8, 4.0),
+                orthoZoom: THREE.MathUtils.clamp(2.8 / Math.max(radius, 0.5), 1.4, 3.2)
+            });
+        }
+
+        // Register all selectable built-in room assemblies
+        const selectableCatalog = [
+            {
+                id: 'tv',
+                name: 'Smart TV & Mobile Cart',
+                category: 'Display',
+                object: tvGroup,
+                pivotKey: 'builtin:tv',
+                getStatus: () => (state.tvOn ? 'Power: ON' : 'Power: OFF'),
+                getActionLabel: () => (state.tvOn ? 'Turn TV Off' : 'Turn TV On'),
+                onAction: () => {
+                    state.tvOn = !state.tvOn;
+                    document.getElementById('toggle-tv').checked = state.tvOn;
+                    tvScreen.material = state.tvOn ? tvScreenOnMat : tvScreenOffMat;
+                    updateSpatialTagStatuses();
+                },
+                onFocus: () => spatialTags.find(t => t.id === 'tv').onFocus()
+            },
+            {
+                id: 'door',
+                name: 'Sliding Glass Door',
+                category: 'Architecture',
+                object: slidingDoorGroup,
+                pivotKey: null,
+                toggleOnClick: true,
+                getStatus: () => (state.doorOpen ? 'State: OPEN' : 'State: CLOSED'),
+                getActionLabel: () => (state.doorOpen ? 'Close Door' : 'Slide Door Open'),
+                onAction: () => {
+                    state.doorOpen = !state.doorOpen;
+                    document.getElementById('toggle-door').checked = state.doorOpen;
+                    updateSpatialTagStatuses();
+                },
+                onFocus: () => spatialTags.find(t => t.id === 'door').onFocus()
+            },
+            {
+                id: 'whiteboard',
+                name: 'Mobile Whiteboard',
+                category: 'Equipment',
+                object: wbGroup,
+                pivotKey: 'builtin:whiteboard',
+                getStatus: () => {
+                    const deg = Math.round(THREE.MathUtils.radToDeg(wbBoardPivot.rotation.x));
+                    return deg !== 0 ? `Tilt: ${deg}°` : 'Tilt: 0° (Upright)';
+                },
+                getActionLabel: () => 'Reset Board Tilt',
+                onAction: () => {
+                    wbBoardPivot.rotation.copy(wbBoardPivot.userData.baseRotation);
+                    syncPivotSliderFromActive();
+                    updateSpatialTagStatuses();
+                },
+                onFocus: () => spatialTags.find(t => t.id === 'whiteboard').onFocus()
+            },
+            {
+                id: 'table',
+                name: 'Modular Conference Table',
+                category: 'Furniture',
+                object: tableGroup,
+                pivotKey: null,
+                getStatus: () => '2x2 Honey Oak Modules',
+                onFocus: () => spatialTags.find(t => t.id === 'table').onFocus()
+            },
+            {
+                id: 'cabinet',
+                name: 'Network & Electrical Cabinet',
+                category: 'Utility',
+                object: cabinetGroup,
+                pivotKey: null,
+                getStatus: () => 'Switch Active',
+                onFocus: () => focusCameraLerp(
+                    new THREE.Vector3(-0.35, 1.05, -0.85),
+                    new THREE.Vector3(-1.62, 0.45, -2.45),
+                    { isoPos: new THREE.Vector3(-4.0, 3.6, 3.8), orthoZoom: 2.3 }
+                )
+            },
+            ...fanGroups.map((fg, i) => ({
+                id: `fan_${i + 1}`,
+                name: `Exhaust Fan #${i + 1}`,
+                category: 'Ventilation',
+                object: fg,
+                pivotKey: null,
+                getStatus: () => (state.fansRunning ? `Speed: ${state.fanRpm} RPM` : 'Status: OFF'),
+                getActionLabel: () => (state.fansRunning ? 'Turn Fans Off' : 'Turn Fans On'),
+                onAction: () => {
+                    state.fansRunning = !state.fansRunning;
+                    if (state.fansRunning && state.fanRpm === 0) state.fanRpm = 600;
+                    syncFanUI();
+                },
+                onFocus: () => spatialTags.find(t => t.id === 'fans').onFocus()
+            })),
+            ...chairPivots.map((chair, i) => ({
+                id: `chair_${i + 1}`,
+                name: `Yellow Chair #${i + 1}`,
+                category: 'Seating',
+                object: chair,
+                pivotKey: `builtin:chair${i}`,
+                getStatus: () => {
+                    const baseY = chair.userData.baseRotation ? chair.userData.baseRotation.y : 0;
+                    const deg = Math.round(THREE.MathUtils.radToDeg(chair.rotation.y - baseY));
+                    return `Swivel: ${deg}°`;
+                },
+                getActionLabel: () => 'Swivel +30°',
+                onAction: () => {
+                    chair.rotation.y += THREE.MathUtils.degToRad(30);
+                    if (glbState.activePivotKey === `builtin:chair${i}`) syncPivotSliderFromActive();
+                    refreshSelectionCard();
+                },
+                onFocus: () => focusOnSelectedObject(chair)
+            }))
+        ];
+
+        function resolveSelectableFromHit(hitObj) {
+            // 1) Check if hit belongs to a loaded .glb sub-part first
+            if (glbState.modelRoot) {
+                let glbMatchKey = null;
+                let glbMatchEntry = null;
+                glbState.subParts.forEach((entry, key) => {
+                    let cur = hitObj;
+                    while (cur) {
+                        if (cur === entry.object) {
+                            glbMatchKey = key;
+                            glbMatchEntry = entry;
+                            return;
+                        }
+                        cur = cur.parent;
+                    }
+                });
+                if (glbMatchEntry) {
+                    const geom = glbMatchEntry.object.geometry;
+                    const tris = geom
+                        ? Math.round((geom.index ? geom.index.count : geom.attributes.position.count) / 3)
+                        : 0;
+                    return {
+                        id: glbMatchKey,
+                        name: glbMatchEntry.label,
+                        category: 'GLB Sub-Part',
+                        object: glbMatchEntry.object,
+                        pivotKey: glbMatchKey,
+                        getStatus: () => (tris > 0 ? `${tris.toLocaleString()} tris` : 'GLB Mesh'),
+                        onFocus: () => focusOnSelectedObject(glbMatchEntry.object)
+                    };
+                }
+            }
+
+            // 2) Match against built-in selectable room assemblies
+            let cur = hitObj;
+            while (cur) {
+                const found = selectableCatalog.find(item => item.object === cur);
+                if (found) return found;
+                cur = cur.parent;
+            }
+            return null;
+        }
+
+        function getRaycastTargets() {
+            const roots = selectableCatalog.map(item => item.object);
+            if (glbState.rootPivot) roots.unshift(glbState.rootPivot);
+            return roots;
+        }
+
+        function updateSelectionHighlight() {
+            if (!selectedEntry || !selectedEntry.object || !isAttachedToScene(selectedEntry.object)) {
+                selectionBoxHelper.visible = false;
+                return;
+            }
+            computeCleanBox3(selectedEntry.object, selectionBox);
+            selectionBoxHelper.visible = !selectionBox.isEmpty();
+        }
+
+        function refreshSelectionCard() {
+            if (!selectedEntry) {
+                selectionCardEl.classList.add('hidden');
+                selectionBoxHelper.visible = false;
+                return;
+            }
+            if (!isAttachedToScene(selectedEntry.object)) {
+                clearSelection();
+                return;
+            }
+
+            updateSelectionHighlight();
+            const size = selectionBox.getSize(new THREE.Vector3());
+            const statusText = selectedEntry.getStatus ? selectedEntry.getStatus() : '';
+
+            selNameEl.textContent = selectedEntry.name;
+            selCategoryEl.textContent = selectedEntry.category;
+            selMetaEl.textContent = `Box3: ${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}m` +
+                (statusText ? ` • ${statusText}` : '');
+
+            if (selectedEntry.onAction && selectedEntry.getActionLabel) {
+                btnSelAction.textContent = selectedEntry.getActionLabel();
+                btnSelAction.classList.remove('hidden');
+            } else {
+                btnSelAction.classList.add('hidden');
+            }
+
+            if (selectedEntry.pivotKey) {
+                btnSelPivot.classList.remove('hidden');
+            } else {
+                btnSelPivot.classList.add('hidden');
+            }
+
+            selectionCardEl.classList.remove('hidden');
+        }
+
+        function selectPart(entry) {
+            selectedEntry = entry;
+            if (!entry) {
+                clearSelection();
+                return;
+            }
+
+            // Automatically link to the part's THREE.Group pivot in the Control Panel
+            if (entry.pivotKey) {
+                glbState.activePivotKey = entry.pivotKey;
+                rebuildPivotDropdown();
+                const builtIn = builtInPivots[entry.pivotKey];
+                setActiveAxis(builtIn && builtIn.defaultAxis ? builtIn.defaultAxis : 'y');
+            }
+
+            refreshSelectionCard();
+        }
+
+        function clearSelection() {
+            selectedEntry = null;
+            selectionBoxHelper.visible = false;
+            selectionCardEl.classList.add('hidden');
+        }
+
+        function pickSelectableAtClientPos(clientX, clientY) {
+            pointer.x = (clientX / window.innerWidth) * 2 - 1;
+            pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(pointer, activeCamera);
+
+            const hits = raycaster.intersectObjects(getRaycastTargets(), true);
+            for (const hit of hits) {
+                if (!hit.object.isMesh || !hit.object.visible) continue;
+                const entry = resolveSelectableFromHit(hit.object);
+                if (entry) return entry;
+            }
+            return null;
+        }
+
+        // Hover cursor feedback (throttled via rAF-friendly timestamp check)
+        let lastHoverCheck = 0;
+        renderer.domElement.addEventListener('pointermove', e => {
+            const now = performance.now();
+            if (now - lastHoverCheck < 50) return;
+            lastHoverCheck = now;
+            if (e.buttons !== 0) {
+                renderer.domElement.style.cursor = 'grabbing';
+                return;
+            }
+            const hovered = pickSelectableAtClientPos(e.clientX, e.clientY);
+            renderer.domElement.style.cursor = hovered ? 'pointer' : 'grab';
+        });
+
+        renderer.domElement.addEventListener('pointerdown', e => {
+            pointerDownPos = { x: e.clientX, y: e.clientY };
+        });
+
+        renderer.domElement.addEventListener('pointerup', e => {
+            if (e.button !== 0) return; // Left-click only
+            const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+            if (dist > 6) return; // Ignore orbit drags
+
+            const picked = pickSelectableAtClientPos(e.clientX, e.clientY);
+            if (picked) {
+                selectPart(picked);
+                // Keep direct click-to-slide interaction on the sliding glass door
+                if (picked.toggleOnClick && picked.onAction) {
+                    picked.onAction();
+                }
+            } else {
+                clearSelection();
+            }
+        });
+
+        // Selection Inspector Card buttons & Esc shortcut
+        btnDeselect.addEventListener('click', () => clearSelection());
+
+        btnSelAction.addEventListener('click', () => {
+            if (selectedEntry && selectedEntry.onAction) {
+                selectedEntry.onAction();
+                refreshSelectionCard();
+            }
+        });
+
+        btnSelFocus.addEventListener('click', () => {
+            if (selectedEntry && selectedEntry.onFocus) {
+                document.querySelectorAll('.btn-preset').forEach(pBtn => pBtn.classList.remove('active'));
+                selectedEntry.onFocus();
+            }
+        });
+
+        btnSelPivot.addEventListener('click', () => {
+            if (!selectedEntry || !selectedEntry.pivotKey) return;
+            togglePivotAxes.checked = !togglePivotAxes.checked;
+            attachAxesToActivePivot();
+        });
+
+        window.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && selectedEntry) clearSelection();
+        });
+
         // Initialize pivot UI, fan readout, spatial tags, and optional ?glb=<url> auto-load
         rebuildPivotDropdown();
         syncPivotSliderFromActive();
@@ -2435,7 +2811,7 @@
             loadGLBFromUrl(initialGlbUrl, nameFromUrl).catch(() => {});
         }
 
-        // Expose calibration, pivot, camera & spatial API for programmatic use
+        // Expose calibration, pivot, camera, spatial & raycasting API for programmatic use
         window.roomApp = {
             scene,
             perspectiveCamera,
@@ -2448,7 +2824,10 @@
             calibrateModelWithBox3,
             ensurePartPivot,
             clearGLB,
-            getActivePivot: getActivePivotGroup
+            getActivePivot: getActivePivotGroup,
+            selectPart,
+            clearSelection,
+            getSelectedPart: () => selectedEntry
         };
 
         // =========================================================================
@@ -2492,6 +2871,11 @@
                 fanBladesList.forEach(hub => {
                     hub.rotation.x += dt * state.currentFanRadPerSec;
                 });
+            }
+
+            // Keep 3D selection Box3 highlight tracking moving/rotating selected parts
+            if (selectedEntry) {
+                updateSelectionHighlight();
             }
 
             controls.update();
