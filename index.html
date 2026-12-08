@@ -1128,17 +1128,22 @@
         wbRightF.position.set(wbW / 2 + 0.005, 0, 0);
         wbBoardPivot.add(wbTopF, wbBotF, wbLeftF, wbRightF);
 
+        // Separate rolling stand group so Whiteboard Panel & Rolling Stand are distinct selectable parts
+        const wbStandGroup = new THREE.Group();
+        wbStandGroup.name = 'Whiteboard_Rolling_Stand';
+        wbGroup.add(wbStandGroup);
+
         // Full-width silver aluminum marker tray along bottom edge
         const markerTray = new THREE.Mesh(new THREE.BoxGeometry(wbW, 0.018, 0.075), matSilverMetal);
         markerTray.position.set(0, 0.64, 0.045);
-        wbGroup.add(markerTray);
+        wbStandGroup.add(markerTray);
 
         // Props on marker tray: green-topped eraser, black marker, red marker
         const eraserBase = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.022, 0.045), new THREE.MeshStandardMaterial({ color: 0x3f3f46 }));
         eraserBase.position.set(-0.35, 0.66, 0.055);
         const eraserTop = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.018, 0.045), new THREE.MeshStandardMaterial({ color: 0x22c55e }));
         eraserTop.position.set(-0.35, 0.68, 0.055);
-        wbGroup.add(eraserBase, eraserTop);
+        wbStandGroup.add(eraserBase, eraserTop);
 
         const blackMarker = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.13, 10), new THREE.MeshStandardMaterial({ color: 0x18181b }));
         blackMarker.rotation.z = Math.PI / 2;
@@ -1146,29 +1151,29 @@
         const redMarker = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.13, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626 }));
         redMarker.rotation.z = Math.PI / 2;
         redMarker.position.set(0.08, 0.658, 0.055);
-        wbGroup.add(blackMarker, redMarker);
+        wbStandGroup.add(blackMarker, redMarker);
 
         // Tubular rolling stand (vertical side legs, horizontal bottom bar, T-feet, black caster wheels)
         [-wbW / 2 - 0.03, wbW / 2 + 0.03].forEach(x => {
             const leg = new THREE.Mesh(new THREE.BoxGeometry(0.042, 1.28, 0.042), matSilverMetal);
             leg.position.set(x, 0.68, 0);
             leg.castShadow = true;
-            wbGroup.add(leg);
+            wbStandGroup.add(leg);
 
             const tFoot = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.042, 0.56), matSilverMetal);
             tFoot.position.set(x, 0.075, 0);
-            wbGroup.add(tFoot);
+            wbStandGroup.add(tFoot);
 
             [-0.24, 0.24].forEach(z => {
                 const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 14), matBlackMatte);
                 wheel.rotation.z = Math.PI / 2;
                 wheel.position.set(x, 0.028, z);
-                wbGroup.add(wheel);
+                wbStandGroup.add(wheel);
             });
         });
         const bottomCrossbar = new THREE.Mesh(new THREE.BoxGeometry(wbW + 0.06, 0.035, 0.035), matSilverMetal);
         bottomCrossbar.position.set(0, 0.12, 0);
-        wbGroup.add(bottomCrossbar);
+        wbStandGroup.add(bottomCrossbar);
 
         // --- B. LARGE INTERACTIVE SMART TV ON MOBILE CART (Back center-right) ---
         const tvGroup = new THREE.Group();
@@ -1218,22 +1223,27 @@
             tvHeadPivot.add(dot);
         }
 
+        // Separate rolling TV stand group so TV Display, TV Stand, Remote, and Eraser have tight independent hitboxes
+        const tvStandGroup = new THREE.Group();
+        tvStandGroup.name = 'TV_Rolling_Stand';
+        tvGroup.add(tvStandGroup);
+
         // Dual-pillar rolling TV stand
         [-0.36, 0.36].forEach(x => {
             const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.48, 16), matBlackMatte);
             pillar.position.set(x, 0.78, -0.05);
             pillar.castShadow = true;
-            tvGroup.add(pillar);
+            tvStandGroup.add(pillar);
 
             const foot = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.045, 0.68), matBlackMatte);
             foot.position.set(x, 0.08, 0.02);
-            tvGroup.add(foot);
+            tvStandGroup.add(foot);
 
             [-0.28, 0.28].forEach(z => {
                 const caster = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.025, 12), matBlackMatte);
                 caster.rotation.z = Math.PI / 2;
                 caster.position.set(x, 0.03, 0.02 + z);
-                tvGroup.add(caster);
+                tvStandGroup.add(caster);
             });
         });
 
@@ -1242,17 +1252,19 @@
         mediaShelf.position.set(0, 0.56, 0.10);
         mediaShelf.castShadow = true;
         mediaShelf.receiveShadow = true;
-        tvGroup.add(mediaShelf);
+        tvStandGroup.add(mediaShelf);
 
-        // Small blue/white eraser block & marker/remote on media shelf
+        // Small blue/white eraser block & marker/remote on media shelf (individually selectable)
         const tvEraser = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.035, 0.05), new THREE.MeshStandardMaterial({ color: 0x3b82f6 }));
+        tvEraser.name = 'Blue_Eraser';
         tvEraser.position.set(-0.22, 0.59, 0.12);
         const tvRemote = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.015, 0.038), new THREE.MeshStandardMaterial({ color: 0x27272a }));
+        tvRemote.name = 'TV_Remote';
         tvRemote.position.set(-0.04, 0.582, 0.14);
         tvRemote.rotation.y = 0.25;
         tvGroup.add(tvEraser, tvRemote);
 
-        // Two subtle curved black power/signal cables draped from back of TV
+        // Two subtle curved black power/signal cables draped from back of TV (kept outside stand/screen hitboxes)
         const cableMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.7 });
         const cableCurve1 = new THREE.CatmullRomCurve3([
             new THREE.Vector3(-0.72, 1.55, -0.04),
@@ -1296,22 +1308,30 @@
             [modW / 2 + gap / 2, modL / 2 + gap / 2]
         ];
 
-        offsets.forEach(([ox, oz]) => {
+        const tableModules = [];
+        offsets.forEach(([ox, oz], idx) => {
+            const modGroup = new THREE.Group();
+            modGroup.name = `Table_Module_${idx + 1}`;
+            modGroup.position.set(ox, 0, oz);
+            tableGroup.add(modGroup);
+
             const top = new THREE.Mesh(new THREE.BoxGeometry(modW, 0.036, modL), matOak);
-            top.position.set(ox, 0.74, oz);
+            top.position.set(0, 0.74, 0);
             top.castShadow = true;
             top.receiveShadow = true;
-            tableGroup.add(top);
+            modGroup.add(top);
 
             // Tubular dark grey legs at outer corners of each module
             [-modW / 2 + 0.07, modW / 2 - 0.07].forEach(lx => {
                 [-modL / 2 + 0.08, modL / 2 - 0.08].forEach(lz => {
                     const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.72, 10), tableLegMat);
-                    leg.position.set(ox + lx, 0.36, oz + lz);
+                    leg.position.set(lx, 0.36, lz);
                     leg.castShadow = true;
-                    tableGroup.add(leg);
+                    modGroup.add(leg);
                 });
             });
+
+            tableModules.push(modGroup);
         });
 
         // Dark seam filler & slim center cable slot
@@ -2430,17 +2450,32 @@
         }
 
         // =========================================================================
-        // 9D. RAYCASTING PART SELECTION, HOVER FEEDBACK & 3D BOX3 HIGHLIGHT
+        // 9D. RAYCASTING PART SELECTION, HOVER FEEDBACK & TIGHT OBB HIGHLIGHT
         // =========================================================================
 
         const raycaster = new THREE.Raycaster();
         const pointer = new THREE.Vector2();
         let pointerDownPos = { x: 0, y: 0 };
 
-        const selectionBox = new THREE.Box3();
-        const selectionBoxHelper = new THREE.Box3Helper(selectionBox, 0xfbbf24);
-        selectionBoxHelper.visible = false;
-        scene.add(selectionBoxHelper);
+        // Skin-tight Oriented Bounding Box (OBB) wireframe so rotated chairs, TV, whiteboard,
+        // and GLB sub-parts have exact tight hitboxes without world-AABB diagonal bloat
+        const selectionLocalBox = new THREE.Box3();
+        const selectionWorldSize = new THREE.Vector3();
+        const _obbInvRoot = new THREE.Matrix4();
+        const _obbRelMatrix = new THREE.Matrix4();
+        const _obbMeshBox = new THREE.Box3();
+        const _obbLocalCenter = new THREE.Vector3();
+        const _obbLocalSize = new THREE.Vector3();
+        const _obbWorldQuat = new THREE.Quaternion();
+        const _obbWorldScale = new THREE.Vector3();
+
+        const selectionObbHelper = new THREE.LineSegments(
+            new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)),
+            new THREE.LineBasicMaterial({ color: 0xfbbf24 })
+        );
+        selectionObbHelper.visible = false;
+        selectionObbHelper.renderOrder = 999;
+        scene.add(selectionObbHelper);
 
         const selectionCardEl = document.getElementById('selection-card');
         const selNameEl = document.getElementById('sel-name');
@@ -2456,10 +2491,31 @@
         function computeCleanBox3(obj, targetBox) {
             const prevAxesParent = pivotAxesHelper.parent;
             if (prevAxesParent) prevAxesParent.remove(pivotAxesHelper);
-            obj.updateMatrixWorld(true);
+            obj.updateWorldMatrix(true, true);
             targetBox.setFromObject(obj);
             if (prevAxesParent) prevAxesParent.add(pivotAxesHelper);
             return targetBox;
+        }
+
+        function computeLocalBox3(obj, outBox) {
+            const prevAxesParent = pivotAxesHelper.parent;
+            if (prevAxesParent) prevAxesParent.remove(pivotAxesHelper);
+
+            outBox.makeEmpty();
+            obj.updateWorldMatrix(true, true);
+            _obbInvRoot.copy(obj.matrixWorld).invert();
+
+            obj.traverse(child => {
+                if (!child.isMesh || !child.visible || !child.geometry) return;
+                if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+                _obbMeshBox.copy(child.geometry.boundingBox);
+                _obbRelMatrix.multiplyMatrices(_obbInvRoot, child.matrixWorld);
+                _obbMeshBox.applyMatrix4(_obbRelMatrix);
+                outBox.union(_obbMeshBox);
+            });
+
+            if (prevAxesParent) prevAxesParent.add(pivotAxesHelper);
+            return outBox;
         }
 
         function isAttachedToScene(obj) {
@@ -2495,13 +2551,13 @@
             });
         }
 
-        // Register all selectable built-in room assemblies
+        // Register all separately selectable room objects (each with its own tight OBB hitbox)
         const selectableCatalog = [
             {
-                id: 'tv',
-                name: 'Smart TV & Mobile Cart',
+                id: 'tv_display',
+                name: 'Smart TV Display',
                 category: 'Display',
-                object: tvGroup,
+                object: tvHeadPivot,
                 pivotKey: 'builtin:tv',
                 getStatus: () => (state.tvOn ? 'Power: ON' : 'Power: OFF'),
                 getActionLabel: () => (state.tvOn ? 'Turn TV Off' : 'Turn TV On'),
@@ -2512,6 +2568,40 @@
                     updateSpatialTagStatuses();
                 },
                 onFocus: () => spatialTags.find(t => t.id === 'tv').onFocus()
+            },
+            {
+                id: 'tv_stand',
+                name: 'TV Rolling Stand',
+                category: 'Equipment',
+                object: tvStandGroup,
+                pivotKey: null,
+                getStatus: () => 'Dual-Pillar Mobile Cart',
+                onFocus: () => focusOnSelectedObject(tvStandGroup)
+            },
+            {
+                id: 'tv_remote',
+                name: 'TV Remote',
+                category: 'Accessory',
+                object: tvRemote,
+                pivotKey: null,
+                getStatus: () => (state.tvOn ? 'TV: ON' : 'TV: OFF'),
+                getActionLabel: () => (state.tvOn ? 'Power Off TV' : 'Power On TV'),
+                onAction: () => {
+                    state.tvOn = !state.tvOn;
+                    document.getElementById('toggle-tv').checked = state.tvOn;
+                    tvScreen.material = state.tvOn ? tvScreenOnMat : tvScreenOffMat;
+                    updateSpatialTagStatuses();
+                },
+                onFocus: () => focusOnSelectedObject(tvRemote)
+            },
+            {
+                id: 'tv_eraser',
+                name: 'Blue Eraser',
+                category: 'Accessory',
+                object: tvEraser,
+                pivotKey: null,
+                getStatus: () => 'On Media Shelf',
+                onFocus: () => focusOnSelectedObject(tvEraser)
             },
             {
                 id: 'door',
@@ -2530,10 +2620,10 @@
                 onFocus: () => spatialTags.find(t => t.id === 'door').onFocus()
             },
             {
-                id: 'whiteboard',
-                name: 'Mobile Whiteboard',
+                id: 'whiteboard_panel',
+                name: 'Whiteboard Panel',
                 category: 'Equipment',
-                object: wbGroup,
+                object: wbBoardPivot,
                 pivotKey: 'builtin:whiteboard',
                 getStatus: () => {
                     const deg = Math.round(THREE.MathUtils.radToDeg(wbBoardPivot.rotation.x));
@@ -2548,14 +2638,23 @@
                 onFocus: () => spatialTags.find(t => t.id === 'whiteboard').onFocus()
             },
             {
-                id: 'table',
-                name: 'Modular Conference Table',
-                category: 'Furniture',
-                object: tableGroup,
+                id: 'whiteboard_stand',
+                name: 'Whiteboard Rolling Stand',
+                category: 'Equipment',
+                object: wbStandGroup,
                 pivotKey: null,
-                getStatus: () => '2x2 Honey Oak Modules',
-                onFocus: () => spatialTags.find(t => t.id === 'table').onFocus()
+                getStatus: () => 'Tray & Caster Frame',
+                onFocus: () => focusOnSelectedObject(wbStandGroup)
             },
+            ...tableModules.map((mod, i) => ({
+                id: `table_mod_${i + 1}`,
+                name: `Conference Desk #${i + 1}`,
+                category: 'Furniture',
+                object: mod,
+                pivotKey: null,
+                getStatus: () => 'Honey Oak Module',
+                onFocus: () => focusOnSelectedObject(mod)
+            })),
             {
                 id: 'cabinet',
                 name: 'Network & Electrical Cabinet',
@@ -2638,7 +2737,7 @@
                 }
             }
 
-            // 2) Match against built-in selectable room assemblies
+            // 2) Match against built-in selectable room objects (closest ancestor wins)
             let cur = hitObj;
             while (cur) {
                 const found = selectableCatalog.find(item => item.object === cur);
@@ -2656,17 +2755,43 @@
 
         function updateSelectionHighlight() {
             if (!selectedEntry || !selectedEntry.object || !isAttachedToScene(selectedEntry.object)) {
-                selectionBoxHelper.visible = false;
+                selectionObbHelper.visible = false;
                 return;
             }
-            computeCleanBox3(selectedEntry.object, selectionBox);
-            selectionBoxHelper.visible = !selectionBox.isEmpty();
+            const obj = selectedEntry.object;
+            computeLocalBox3(obj, selectionLocalBox);
+            if (selectionLocalBox.isEmpty()) {
+                selectionObbHelper.visible = false;
+                return;
+            }
+
+            selectionLocalBox.getCenter(_obbLocalCenter);
+            selectionLocalBox.getSize(_obbLocalSize);
+            obj.getWorldQuaternion(_obbWorldQuat);
+            obj.getWorldScale(_obbWorldScale);
+
+            // Transform local center to world space and orient OBB exactly with the object
+            _obbLocalCenter.applyMatrix4(obj.matrixWorld);
+            selectionWorldSize.set(
+                _obbLocalSize.x * Math.abs(_obbWorldScale.x),
+                _obbLocalSize.y * Math.abs(_obbWorldScale.y),
+                _obbLocalSize.z * Math.abs(_obbWorldScale.z)
+            );
+
+            selectionObbHelper.position.copy(_obbLocalCenter);
+            selectionObbHelper.quaternion.copy(_obbWorldQuat);
+            selectionObbHelper.scale.set(
+                Math.max(selectionWorldSize.x + 0.008, 0.02),
+                Math.max(selectionWorldSize.y + 0.008, 0.02),
+                Math.max(selectionWorldSize.z + 0.008, 0.02)
+            );
+            selectionObbHelper.visible = true;
         }
 
         function refreshSelectionCard() {
             if (!selectedEntry) {
                 selectionCardEl.classList.add('hidden');
-                selectionBoxHelper.visible = false;
+                selectionObbHelper.visible = false;
                 return;
             }
             if (!isAttachedToScene(selectedEntry.object)) {
@@ -2675,12 +2800,11 @@
             }
 
             updateSelectionHighlight();
-            const size = selectionBox.getSize(new THREE.Vector3());
             const statusText = selectedEntry.getStatus ? selectedEntry.getStatus() : '';
 
             selNameEl.textContent = selectedEntry.name;
             selCategoryEl.textContent = selectedEntry.category;
-            selMetaEl.textContent = `Box3: ${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}m` +
+            selMetaEl.textContent = `Size: ${selectionWorldSize.x.toFixed(2)}×${selectionWorldSize.y.toFixed(2)}×${selectionWorldSize.z.toFixed(2)}m` +
                 (statusText ? ` • ${statusText}` : '');
 
             if (selectedEntry.onAction && selectedEntry.getActionLabel) {
@@ -2719,7 +2843,7 @@
 
         function clearSelection() {
             selectedEntry = null;
-            selectionBoxHelper.visible = false;
+            selectionObbHelper.visible = false;
             selectionCardEl.classList.add('hidden');
         }
 
