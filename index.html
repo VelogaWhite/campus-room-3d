@@ -899,70 +899,7 @@
         createExhaustFan(-0.95);
 
         // =========================================================================
-        // 5. ADJACENT HALLWAY / NEXT ROOM BEYOND GLASS PARTITIONS
-        // =========================================================================
-        const exteriorGroup = new THREE.Group();
-        scene.add(exteriorGroup);
-
-        // Exterior floor extending behind back wall and right wall
-        const extFloor = new THREE.Mesh(
-            new THREE.PlaneGeometry(8.5, 9.0),
-            new THREE.MeshStandardMaterial({ color: 0xddd4c0, roughness: 0.5 })
-        );
-        extFloor.rotation.x = -Math.PI / 2;
-        extFloor.position.set(2.2, -0.005, -2.5);
-        exteriorGroup.add(extFloor);
-
-        // Far back corridor wall (z = -6.2)
-        const extBackWall = new THREE.Mesh(new THREE.BoxGeometry(9.0, 3.2, 0.15), matWallCream);
-        extBackWall.position.set(2.0, 1.6, -6.2);
-        exteriorGroup.add(extBackWall);
-
-        // Far right corridor wall (x = +5.8)
-        const extRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.15, 3.2, 9.5), matWallCream);
-        extRightWall.position.set(5.8, 1.6, -1.8);
-        exteriorGroup.add(extRightWall);
-
-        // Exterior ceiling with fluorescent light strips
-        const extCeiling = new THREE.Mesh(new THREE.PlaneGeometry(9.0, 9.5), matCeiling);
-        extCeiling.rotation.x = Math.PI / 2;
-        extCeiling.position.set(2.0, 3.05, -1.8);
-        exteriorGroup.add(extCeiling);
-
-        [-4.2, -2.0, 0.6].forEach(z => {
-            const strip = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.03, 0.28), lightPanelMat);
-            strip.position.set(0.8, 3.02, z);
-            exteriorGroup.add(strip);
-        });
-
-        // Wall-mounted white split Air Conditioner unit visible high through back-left glass
-        const acUnit = new THREE.Mesh(
-            new THREE.BoxGeometry(0.95, 0.26, 0.22),
-            new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.35 })
-        );
-        acUnit.position.set(-0.05, 2.22, -4.6);
-        exteriorGroup.add(acUnit);
-        const acVent = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.04, 0.02), new THREE.MeshStandardMaterial({ color: 0x52525b }));
-        acVent.position.set(-0.05, 2.13, -4.48);
-        exteriorGroup.add(acVent);
-
-        // Simplified wooden desks & lime-green chairs in the adjacent room
-        const extDeskMat = new THREE.MeshStandardMaterial({ color: 0xc58d4d, roughness: 0.45 });
-        const extDesk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 1.0), extDeskMat);
-        extDesk.position.set(0.6, 0.74, -4.1);
-        exteriorGroup.add(extDesk);
-
-        const limeChairMat = new THREE.MeshStandardMaterial({ color: 0x99d944, roughness: 0.45 });
-        [-0.2, 0.5, 1.3].forEach(x => {
-            const cSeat = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, 0.42), limeChairMat);
-            cSeat.position.set(x, 0.45, -3.45);
-            const cBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.40, 0.04), limeChairMat);
-            cBack.position.set(x, 0.65, -3.26);
-            exteriorGroup.add(cSeat, cBack);
-        });
-
-        // =========================================================================
-        // 6. FURNITURE & PROPS
+        // 5. FURNITURE & PROPS
         // =========================================================================
 
         // --- A. LARGE MOBILE WHITEBOARD (Left side, facing inward toward table) ---
