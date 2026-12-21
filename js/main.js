@@ -9,6 +9,7 @@ import { createVinylFloorTexture, createHoneyOakTexture, createNoticePosterTextu
 import { setupRoomChairs } from './chairLoader.js';
 import { setupRoomTable } from './tableLoader.js';
 import { createCollisionSystem } from './collision.js';
+import { createGrabManager } from './grabManager.js';
 import { setupWebXR } from './xrManager.js';
 
 // =========================================================================
@@ -18,6 +19,11 @@ import { setupWebXR } from './xrManager.js';
 const container = document.getElementById('canvas-container');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#22201d');
+
+// Declared early so async GLB loaders & grab/selection callbacks never hit TDZ
+let currentEnvIntensity = 0.45;
+let selectedEntry = null;
+let selectionUiReady = false;
 
 const initAspect = window.innerWidth / window.innerHeight;
 const perspectiveCamera = new THREE.PerspectiveCamera(50, initAspect, 0.1, 60);
@@ -757,6 +763,8 @@ const matOak = new THREE.MeshPhysicalMaterial({
 // Shared 2D XZ collision system (Circle vs AABB + Room Bounds) for Desktop & WebXR VR
 const collisionSystem = createCollisionSystem({ scene });
 
+let grabManager = null;
+
 const tableGroup = setupRoomTable({
     scene,
     gltfLoader,
@@ -768,6 +776,8 @@ const tableGroup = setupRoomTable({
             padding: -0.02,
             label: 'Conference Table (GLB)'
         });
+        // Snap grabbable props resting on the table to the exact loaded table.glb top Y
+        if (grabManager) grabManager.syncTableSurface();
         // Sync IBL intensity and selection OBB/inspector once table.glb finishes loading
         applyEnvMapIntensity(currentEnvIntensity);
         if (typeof refreshSelectionCard === 'function') refreshSelectionCard();
@@ -832,6 +842,21 @@ registerChairColliders = () => {
 };
 // Register placeholder chair bounds until chair.glb replaces them in onLoaded
 registerChairColliders();
+
+// --- E. GRABBABLE VR / DESKTOP PROPS (Not registered in collision.js so they never block movement) ---
+grabManager = createGrabManager({
+    scene,
+    gltfLoader,
+    tableGroup,
+    getEnvMapIntensity: () => currentEnvIntensity,
+    onPropLoaded: () => {
+        applyEnvMapIntensity(currentEnvIntensity);
+        if (typeof refreshSelectionCard === 'function') refreshSelectionCard();
+    },
+    onStateChange: () => {
+        if (typeof refreshSelectionCard === 'function') refreshSelectionCard();
+    }
+});
 tvHeadPivot.userData.baseRotation = tvHeadPivot.rotation.clone();
 wbBoardPivot.userData.baseRotation = wbBoardPivot.rotation.clone();
 
@@ -884,7 +909,6 @@ corridorLight.position.set(1.6, 2.7, -4.0);
 scene.add(corridorLight);
 
 // Sync RoomEnvironment reflection & diffuse IBL intensity across all PBR materials
-let currentEnvIntensity = 0.45;
 function applyEnvMapIntensity(intensity) {
     currentEnvIntensity = intensity;
     scene.traverse(obj => {
@@ -1866,7 +1890,7 @@ const btnSelAction = document.getElementById('btn-sel-action');
 const btnSelFocus = document.getElementById('btn-sel-focus');
 const btnSelPivot = document.getElementById('btn-sel-pivot');
 
-let selectedEntry = null;
+selectionUiReady = true;
 
 function computeCleanBox3(obj, targetBox) {
     const prevAxesParent = pivotAxesHelper.parent;
@@ -1898,6 +1922,7 @@ function computeLocalBox3(obj, outBox) {
 
     obj.traverse(child => {
         if (!child.isMesh || !child.visible || !child.geometry) return;
+        if (child.userData && child.userData.isHoverIndicator) return;
         if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
         _obbMeshBox.copy(child.geometry.boundingBox);
         _obbRelMatrix.multiplyMatrices(_obbInvRoot, child.matrixWorld);
@@ -2036,6 +2061,40 @@ const selectableCatalog = [
         pivotKey: null,
         getStatus: () => 'Tray & Caster Frame',
         onFocus: () => focusOnSelectedObject(wbStandGroup)
+    },
+    {
+        id: 'toothbrush',
+        name: 'Toothbrush',
+        category: 'Grabbable Prop (GLB)',
+        object: grabManager.toothbrushProp.root,
+        pivotKey: null,
+        getStatus: () => {
+            const p = grabManager.toothbrushProp;
+            if (!p.loaded) return 'Loading GLB...';
+            if (p.heldBy) return 'Held in VR Hand';
+            if (grabManager.getDesktopHeldProp() === p) return 'Inspecting (E: Drop • R: Reset)';
+            if (p.isFalling) return 'Dropping...';
+            if (p.restingSurface === 'floor') return 'On Floor (R: Reset to Table)';
+            return 'On Table • Grabbable (19 cm)';
+        },
+        getActionLabel: () => {
+            const p = grabManager.toothbrushProp;
+            if (grabManager.getDesktopHeldProp() === p) return 'Drop Prop (E)';
+            if (p.restingSurface === 'floor') return 'Reset to Table (R)';
+            return 'Pick Up & Inspect (E)';
+        },
+        onAction: () => {
+            const p = grabManager.toothbrushProp;
+            if (grabManager.getDesktopHeldProp() === p) {
+                grabManager.dropOnDesktop();
+            } else if (p.restingSurface === 'floor') {
+                grabManager.resetPropToTable(p);
+            } else {
+                grabManager.pickUpOnDesktop(p);
+            }
+            refreshSelectionCard();
+        },
+        onFocus: () => focusOnSelectedObject(grabManager.toothbrushProp.root)
     },
     {
         id: 'conference_table',
@@ -2192,6 +2251,7 @@ function updateSelectionHighlight() {
 }
 
 function refreshSelectionCard() {
+    if (!selectionUiReady) return;
     if (!selectedEntry) {
         selectionCardEl.classList.add('hidden');
         selectionObbHelper.visible = false;
@@ -2362,6 +2422,25 @@ window.addEventListener('keydown', e => {
 
     if (renderer.xr.isPresenting) return;
 
+    // Desktop shortcuts for grabbable toothbrush prop: E (Pick Up / Drop), R (Reset to Table)
+    if (e.code === 'KeyE' && !e.repeat) {
+        const tb = grabManager.toothbrushProp;
+        if (grabManager.getDesktopHeldProp() === tb) {
+            grabManager.dropOnDesktop();
+        } else if (selectedEntry && selectedEntry.id === 'toothbrush') {
+            grabManager.pickUpOnDesktop(tb);
+        }
+        return;
+    }
+
+    if (e.code === 'KeyR' && !e.repeat) {
+        const tb = grabManager.toothbrushProp;
+        if (grabManager.getDesktopHeldProp() === tb || (selectedEntry && selectedEntry.id === 'toothbrush')) {
+            grabManager.resetPropToTable(tb);
+        }
+        return;
+    }
+
     if (DESKTOP_MOVE_CODES.has(e.code)) {
         pressedMoveKeys.add(e.code);
         e.preventDefault();
@@ -2450,6 +2529,7 @@ const xrManager = setupWebXR({
     perspectiveCamera,
     controls,
     collisionSystem,
+    grabManager,
     buttonMountEl: document.getElementById('vr-button-mount'),
     getDesktopSnapshot: () => ({
         projection: state.projection,
@@ -2464,6 +2544,7 @@ const xrManager = setupWebXR({
         isTransitioning = false;
         enforceOrbitCollision = false;
         pressedMoveKeys.clear();
+        grabManager.releaseDesktopForVR();
         // WebXR requires the PerspectiveCamera and full enclosed room (no cutaway)
         if (state.projection !== 'perspective') {
             setProjectionMode('perspective');
@@ -2516,6 +2597,7 @@ window.roomApp = {
     renderer,
     xrManager,
     collisionSystem,
+    grabManager,
     loadGLBFromUrl,
     calibrateModelWithBox3,
     ensurePartPivot,
@@ -2593,6 +2675,9 @@ function animate() {
             hub.rotation.x += dt * state.currentFanRadPerSec;
         });
     }
+
+    // Update VR grab hover highlights, Desktop inspect hold, and dropped-prop landing gravity
+    grabManager.update(dt, { isPresenting, desktopCamera: activeCamera });
 
     // Sync InstancedMesh matrices & chair colliders only when a chair pivot actually moved/swiveled
     if (syncChairInstances()) {

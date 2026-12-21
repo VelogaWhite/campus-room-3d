@@ -145,6 +145,7 @@ export function setupWebXR({
     perspectiveCamera,
     controls,
     collisionSystem,
+    grabManager,
     getDesktopSnapshot,
     prepareForVR,
     restoreFromVR,
@@ -222,6 +223,10 @@ export function setupWebXR({
 
         playerRig.add(grip);
         controllerGrips.push(grip);
+    }
+
+    if (grabManager && typeof grabManager.attachVRControllers === 'function') {
+        grabManager.attachVRControllers(controllers);
     }
 
     // 5. Session lifecycle state & reusable math temporaries
@@ -359,6 +364,11 @@ export function setupWebXR({
     });
 
     renderer.xr.addEventListener('sessionend', () => {
+        // Release any VR-held props BEFORE resetting playerRig so they drop at their real world position
+        if (grabManager && typeof grabManager.releaseAllVRHeld === 'function') {
+            grabManager.releaseAllVRHeld();
+        }
+
         // Return playerRig to identity so desktop OrbitControls & presets match world space
         playerRig.position.set(0, 0, 0);
         playerRig.rotation.set(0, 0, 0);

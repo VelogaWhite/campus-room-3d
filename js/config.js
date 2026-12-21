@@ -7,7 +7,8 @@ import * as THREE from 'three';
 
 export const MODEL_ASSETS = {
     chair: './assets/models/chair.glb',
-    table: './assets/models/table.glb'
+    table: './assets/models/table.glb',
+    toothbrush: './assets/models/toothbrush.glb'
 };
 
 export const TABLE_CONFIG = {
@@ -67,6 +68,22 @@ export const XR_CONFIG = {
     snapTurnThreshold: 0.65,        // Stick deflection to trigger a snap turn
     snapTurnResetThreshold: 0.30,   // Stick must return below this before next turn
     controllerRayLength: 3.5        // Visual laser ray length in meters
+};
+
+/**
+ * Grabbable prop placement, VR grab detection, and landing gravity configuration.
+ */
+export const GRAB_CONFIG = {
+    toothbrush: {
+        targetLength: 0.19,                   // 19 cm realistic toothbrush length
+        tableOffset: { x: -0.45, z: 0.92 },   // Front-left of tabletop (reachable in VR & visible in Photo Angle)
+        restYaw: 0.42                         // Slight natural diagonal angle on tabletop
+    },
+    proximityRadius: 0.22,        // Direct hand proximity grab radius (meters)
+    maxRayGrabDistance: 3.5,      // Maximum raycast grab distance (meters)
+    raySnapRadius: 0.065,         // Forgiving ray-to-sphere radius for slim props like a toothbrush
+    gravity: 9.81,                // Drop gravity acceleration (m/s^2)
+    desktopHoldDistance: 0.42     // Distance in front of desktop camera when inspecting
 };
 
 export const ORTHO_FRUSTUM = 6.2;
