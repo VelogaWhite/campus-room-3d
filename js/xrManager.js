@@ -146,6 +146,7 @@ export function setupWebXR({
     controls,
     collisionSystem,
     grabManager,
+    roomInteractables,
     getDesktopSnapshot,
     prepareForVR,
     restoreFromVR,
@@ -227,6 +228,10 @@ export function setupWebXR({
 
     if (grabManager && typeof grabManager.attachVRControllers === 'function') {
         grabManager.attachVRControllers(controllers);
+    }
+    // Attach room interactables AFTER grabManager so grabbing props always gets priority
+    if (roomInteractables && typeof roomInteractables.attachVRControllers === 'function') {
+        roomInteractables.attachVRControllers(controllers);
     }
 
     // 5. Session lifecycle state & reusable math temporaries
@@ -367,6 +372,9 @@ export function setupWebXR({
         // Release any VR-held props BEFORE resetting playerRig so they drop at their real world position
         if (grabManager && typeof grabManager.releaseAllVRHeld === 'function') {
             grabManager.releaseAllVRHeld();
+        }
+        if (roomInteractables && typeof roomInteractables.clearHoverVisuals === 'function') {
+            roomInteractables.clearHoverVisuals();
         }
 
         // Return playerRig to identity so desktop OrbitControls & presets match world space

@@ -10,6 +10,7 @@ import { setupRoomChairs } from './chairLoader.js';
 import { setupRoomTable } from './tableLoader.js';
 import { createCollisionSystem } from './collision.js';
 import { createGrabManager } from './grabManager.js';
+import { createRoomInteractables } from './roomInteractables.js';
 import { setupWebXR } from './xrManager.js';
 
 // =========================================================================
@@ -680,6 +681,11 @@ const tvScreen = new THREE.Mesh(new THREE.PlaneGeometry(tvW - 0.09, tvH - 0.10),
 tvScreen.position.set(0, 0.01, 0.06);
 tvHeadPivot.add(tvScreen);
 
+// Subtle screen bounce light cast forward when Smart TV is ON (especially visible in dark room)
+const tvGlowLight = new THREE.PointLight(0xdbeafe, 0, 5.2, 1.7);
+tvGlowLight.position.set(0, 0.02, 0.30);
+tvHeadPivot.add(tvGlowLight);
+
 // Tiny white indicator LEDs/button markings along bottom bezel
 for (let i = -3; i <= 3; i++) {
     const dot = new THREE.Mesh(
@@ -908,6 +914,32 @@ const corridorLight = new THREE.PointLight(0xf6f8ff, 6.5, 14, 1.4);
 corridorLight.position.set(1.6, 2.7, -4.0);
 scene.add(corridorLight);
 
+let roomInteractables = null;
+
+// Unified interactive room state (Single Source of Truth for VR, Desktop clicks, and HUD)
+const state = {
+    lightsOn: true,
+    lightingMode: 'warm', // 'warm' | 'daylight' | 'evening'
+    tvOn: false,
+    doorOpen: false,
+    fansRunning: true,
+    fanRpm: 900,
+    currentFanRadPerSec: 0,
+    cutaway: false,
+    projection: 'perspective', // 'perspective' | 'isometric'
+    showSpatialTags: true
+};
+
+// Sync TV screen brightness & soft bounce glow (stands out clearly when Room Lights are OFF)
+function syncTvGlow() {
+    if (state.tvOn) {
+        tvScreenOnMat.emissiveIntensity = state.lightsOn ? 0.85 : 1.25;
+        tvGlowLight.intensity = state.lightsOn ? 0.45 : 2.8;
+    } else {
+        tvGlowLight.intensity = 0;
+    }
+}
+
 // Sync RoomEnvironment reflection & diffuse IBL intensity across all PBR materials
 function applyEnvMapIntensity(intensity) {
     currentEnvIntensity = intensity;
@@ -924,7 +956,30 @@ function applyEnvMapIntensity(intensity) {
     tvScreenOnMat.envMapIntensity = intensity * 0.4;
 }
 
-function applyLightingMode(mode) {
+function applyRoomLighting() {
+    const mode = state.lightingMode;
+
+    if (!state.lightsOn) {
+        // Realistic dark-room state: ceiling fixtures & main lights OFF, ~10-12% dim ambient so room stays navigable
+        hemiLight.color.setHex(0x64748b);
+        hemiLight.groundColor.setHex(0x1b1e26);
+        hemiLight.intensity = 0.09;
+        keyDirLight.color.setHex(0x94a3b8);
+        keyDirLight.intensity = 0.06;
+        mainLight1.intensity = 0;
+        mainLight2.intensity = 0;
+        corridorLight.intensity = 0.85;
+        lightPanelMat.color.setHex(0xb8b5ae);
+        lightPanelMat.emissive.setHex(0x000000);
+        lightPanelMat.emissiveIntensity = 0;
+        renderer.toneMappingExposure = 0.88;
+        applyEnvMapIntensity(0.06);
+        syncTvGlow();
+        if (roomInteractables) roomInteractables.syncLightSwitchVisual(false);
+        return;
+    }
+
+    lightPanelMat.color.setHex(0xffffff);
     if (mode === 'warm') {
         hemiLight.color.setHex(0xfff4e0);
         hemiLight.groundColor.setHex(0xc7b99e);
@@ -971,23 +1026,91 @@ function applyLightingMode(mode) {
         renderer.toneMappingExposure = 0.92;
         applyEnvMapIntensity(0.20);
     }
+
+    syncTvGlow();
+    if (roomInteractables) roomInteractables.syncLightSwitchVisual(true);
 }
-applyLightingMode('warm');
+
+function applyLightingMode(mode) {
+    state.lightingMode = mode;
+    applyRoomLighting();
+}
+
+// --- Unified Room Control Actions (Single Source of Truth: VR + Desktop 3D + HUD Panel) ---
+function setRoomLights(enabled) {
+    state.lightsOn = Boolean(enabled);
+    const el = document.getElementById('toggle-lights');
+    if (el) el.checked = state.lightsOn;
+    applyRoomLighting();
+    if (typeof updateSpatialTagStatuses === 'function') updateSpatialTagStatuses();
+}
+
+function toggleRoomLights() {
+    setRoomLights(!state.lightsOn);
+}
+
+function setTVPower(enabled) {
+    state.tvOn = Boolean(enabled);
+    const el = document.getElementById('toggle-tv');
+    if (el) el.checked = state.tvOn;
+    tvScreen.material = state.tvOn ? tvScreenOnMat : tvScreenOffMat;
+    syncTvGlow();
+    if (typeof updateSpatialTagStatuses === 'function') updateSpatialTagStatuses();
+}
+
+function toggleTVPower() {
+    setTVPower(!state.tvOn);
+}
+
+function setDoorOpen(open) {
+    state.doorOpen = Boolean(open);
+    const el = document.getElementById('toggle-door');
+    if (el) el.checked = state.doorOpen;
+    // Note: collisionSystem.roomBounds intentionally remains unchanged so players cannot walk into the void
+    if (typeof updateSpatialTagStatuses === 'function') updateSpatialTagStatuses();
+}
+
+function toggleDoorOpen() {
+    setDoorOpen(!state.doorOpen);
+}
+
+// Create 3D Wall Light Switch on the back-left concrete pillar (above existing power outlet, y = 1.22m)
+roomInteractables = createRoomInteractables({
+    scene,
+    switchPosition: new THREE.Vector3(-0.78, 1.22, -halfD + columnD + 0.002),
+    switchRotationY: 0,
+    grabManager
+});
+roomInteractables.registerInteractable({
+    id: 'light_switch',
+    label: 'Wall Light Switch',
+    object: roomInteractables.switchGroup,
+    onActivate: toggleRoomLights
+});
+roomInteractables.registerInteractable({
+    id: 'tv_display',
+    label: 'Smart TV',
+    object: tvHeadPivot,
+    onActivate: toggleTVPower
+});
+roomInteractables.registerInteractable({
+    id: 'tv_remote',
+    label: 'TV Remote',
+    object: tvRemote,
+    onActivate: toggleTVPower
+});
+roomInteractables.registerInteractable({
+    id: 'door',
+    label: 'Glass Door',
+    object: slidingDoorGroup,
+    onActivate: toggleDoorOpen
+});
+
+applyRoomLighting();
 
 // =========================================================================
 // 8. INTERACTIVE STATE, CAMERA PROJECTION, FOCUS LERP & RAYCASTING
 // =========================================================================
-
-const state = {
-    tvOn: false,
-    doorOpen: false,
-    fansRunning: true,
-    fanRpm: 900,
-    currentFanRadPerSec: 0,
-    cutaway: false,
-    projection: 'perspective', // 'perspective' | 'isometric'
-    showSpatialTags: true
-};
 
 // Map 0..2400 RPM to smooth, aliasing-free visual rad/s (stays below 5-blade 60fps Nyquist limit)
 function rpmToVisualRadPerSec(rpm) {
@@ -1121,17 +1244,19 @@ document.querySelectorAll('.btn-preset').forEach(btn => {
     btn.addEventListener('click', () => goToPreset(btn.dataset.preset));
 });
 
-// TV Power toggle
-document.getElementById('toggle-tv').addEventListener('change', e => {
-    state.tvOn = e.target.checked;
-    tvScreen.material = state.tvOn ? tvScreenOnMat : tvScreenOffMat;
-    updateSpatialTagStatuses();
+// Room Lights toggle (Single Source of Truth)
+document.getElementById('toggle-lights').addEventListener('change', e => {
+    setRoomLights(e.target.checked);
 });
 
-// Slide Door toggle
+// TV Power toggle (Single Source of Truth)
+document.getElementById('toggle-tv').addEventListener('change', e => {
+    setTVPower(e.target.checked);
+});
+
+// Slide Door toggle (Single Source of Truth)
 document.getElementById('toggle-door').addEventListener('change', e => {
-    state.doorOpen = e.target.checked;
-    updateSpatialTagStatuses();
+    setDoorOpen(e.target.checked);
 });
 
 // Exhaust Fans toggle & RPM slider (two-way sync)
@@ -1635,6 +1760,29 @@ const _anchorWorld = new THREE.Vector3();
 
 const spatialTags = [
     {
+        id: 'lights',
+        title: 'Room Lights',
+        getWorldPos: out => {
+            roomInteractables.switchGroup.getWorldPosition(out);
+            out.y += 0.14;
+            return out;
+        },
+        getStatus: () => ({
+            text: state.lightsOn ? 'ON' : 'OFF',
+            dotClass: state.lightsOn ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)]' : 'bg-zinc-500'
+        }),
+        onFocus: () => {
+            focusCameraLerp(
+                new THREE.Vector3(-0.62, 1.32, -1.15),
+                new THREE.Vector3(-0.78, 1.22, -2.23),
+                {
+                    isoPos: new THREE.Vector3(-3.8, 3.6, 3.6),
+                    orthoZoom: 2.3
+                }
+            );
+        }
+    },
+    {
         id: 'tv',
         title: 'Smart TV',
         getWorldPos: out => {
@@ -1922,7 +2070,7 @@ function computeLocalBox3(obj, outBox) {
 
     obj.traverse(child => {
         if (!child.isMesh || !child.visible || !child.geometry) return;
-        if (child.userData && child.userData.isHoverIndicator) return;
+        if (child.userData && (child.userData.isHoverIndicator || child.userData.isInteractHitProxy)) return;
         if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
         _obbMeshBox.copy(child.geometry.boundingBox);
         _obbRelMatrix.multiplyMatrices(_obbInvRoot, child.matrixWorld);
@@ -1970,19 +2118,27 @@ function focusOnSelectedObject(obj) {
 // Register all separately selectable room objects (each with its own tight OBB hitbox)
 const selectableCatalog = [
     {
+        id: 'light_switch',
+        name: 'Wall Light Switch',
+        category: 'Lighting Control',
+        object: roomInteractables.switchGroup,
+        pivotKey: null,
+        toggleOnClick: true,
+        getStatus: () => (state.lightsOn ? 'Room Lights: ON' : 'Room Lights: OFF (Dark Mode)'),
+        getActionLabel: () => (state.lightsOn ? 'Turn Lights Off' : 'Turn Lights On'),
+        onAction: () => toggleRoomLights(),
+        onFocus: () => spatialTags.find(t => t.id === 'lights').onFocus()
+    },
+    {
         id: 'tv_display',
         name: 'Smart TV Display',
         category: 'Display',
         object: tvHeadPivot,
         pivotKey: 'builtin:tv',
+        toggleOnClick: true,
         getStatus: () => (state.tvOn ? 'Power: ON' : 'Power: OFF'),
         getActionLabel: () => (state.tvOn ? 'Turn TV Off' : 'Turn TV On'),
-        onAction: () => {
-            state.tvOn = !state.tvOn;
-            document.getElementById('toggle-tv').checked = state.tvOn;
-            tvScreen.material = state.tvOn ? tvScreenOnMat : tvScreenOffMat;
-            updateSpatialTagStatuses();
-        },
+        onAction: () => toggleTVPower(),
         onFocus: () => spatialTags.find(t => t.id === 'tv').onFocus()
     },
     {
@@ -2000,14 +2156,10 @@ const selectableCatalog = [
         category: 'Accessory',
         object: tvRemote,
         pivotKey: null,
+        toggleOnClick: true,
         getStatus: () => (state.tvOn ? 'TV: ON' : 'TV: OFF'),
         getActionLabel: () => (state.tvOn ? 'Power Off TV' : 'Power On TV'),
-        onAction: () => {
-            state.tvOn = !state.tvOn;
-            document.getElementById('toggle-tv').checked = state.tvOn;
-            tvScreen.material = state.tvOn ? tvScreenOnMat : tvScreenOffMat;
-            updateSpatialTagStatuses();
-        },
+        onAction: () => toggleTVPower(),
         onFocus: () => focusOnSelectedObject(tvRemote)
     },
     {
@@ -2028,11 +2180,7 @@ const selectableCatalog = [
         toggleOnClick: true,
         getStatus: () => (state.doorOpen ? 'State: OPEN' : 'State: CLOSED'),
         getActionLabel: () => (state.doorOpen ? 'Close Door' : 'Slide Door Open'),
-        onAction: () => {
-            state.doorOpen = !state.doorOpen;
-            document.getElementById('toggle-door').checked = state.doorOpen;
-            updateSpatialTagStatuses();
-        },
+        onAction: () => toggleDoorOpen(),
         onFocus: () => spatialTags.find(t => t.id === 'door').onFocus()
     },
     {
@@ -2530,6 +2678,7 @@ const xrManager = setupWebXR({
     controls,
     collisionSystem,
     grabManager,
+    roomInteractables,
     buttonMountEl: document.getElementById('vr-button-mount'),
     getDesktopSnapshot: () => ({
         projection: state.projection,
@@ -2598,6 +2747,13 @@ window.roomApp = {
     xrManager,
     collisionSystem,
     grabManager,
+    roomInteractables,
+    setRoomLights,
+    toggleRoomLights,
+    setTVPower,
+    toggleTVPower,
+    setDoorOpen,
+    toggleDoorOpen,
     loadGLBFromUrl,
     calibrateModelWithBox3,
     ensurePartPivot,
@@ -2678,6 +2834,9 @@ function animate() {
 
     // Update VR grab hover highlights, Desktop inspect hold, and dropped-prop landing gravity
     grabManager.update(dt, { isPresenting, desktopCamera: activeCamera });
+
+    // Update VR controller ray hover feedback for Smart TV, Glass Door, and Wall Light Switch
+    roomInteractables.update(isPresenting);
 
     // Sync InstancedMesh matrices & chair colliders only when a chair pivot actually moved/swiveled
     if (syncChairInstances()) {

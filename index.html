@@ -76,6 +76,15 @@
             <div>
                 <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-2">Room Controls</div>
                 <div class="space-y-2">
+                    <!-- Room Lights -->
+                    <label class="flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 cursor-pointer transition-colors">
+                        <span class="text-xs font-medium text-zinc-200">Room Lights</span>
+                        <div class="relative">
+                            <input type="checkbox" id="toggle-lights" checked class="sr-only peer">
+                            <div class="toggle-track w-9 h-5 bg-zinc-700 peer-checked:bg-amber-500 rounded-full"></div>
+                            <div class="toggle-thumb absolute left-0.5 top-0.5 w-4 h-4 bg-white rounded-full peer-checked:translate-x-4 shadow"></div>
+                        </div>
+                    </label>
                     <!-- TV Power -->
                     <label class="flex items-center justify-between p-2 rounded-xl bg-white/5 hover:bg-white/10 cursor-pointer transition-colors">
                         <span class="text-xs font-medium text-zinc-200">TV Power</span>

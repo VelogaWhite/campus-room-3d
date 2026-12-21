@@ -608,6 +608,7 @@ export function createGrabManager({
         toothbrushProp,
         registerGrabbableGLB,
         attachVRControllers,
+        hasTargetForController: ctrl => Boolean(findTargetPropForController(ctrl)),
         releaseAllVRHeld,
         syncTableSurface,
         resetPropToTable,
