@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ROOM_DIMS, ORTHO_FRUSTUM, GLB_PLACEMENTS, CAMERA_PRESETS } from './config.js';
 import { createVinylFloorTexture, createHoneyOakTexture, createNoticePosterTexture, createTVSlideTexture } from './textures.js';
 import { setupRoomChairs } from './chairLoader.js';
+import { setupRoomTable } from './tableLoader.js';
 
 // =========================================================================
 // 2. SCENE, RENDERER, CAMERA & CONTROLS SETUP
@@ -19,7 +20,7 @@ const perspectiveCamera = new THREE.PerspectiveCamera(50, initAspect, 0.1, 60);
 // Default "Photo Angle": front-left-center looking toward back-right glass corner
 perspectiveCamera.position.set(-0.28, 1.48, 2.38);
 
-// Shared GLTF/GLB loader for room assets (chair.glb) and user-imported models
+// Shared GLTF/GLB loader for room assets (chair.glb, table.glb) and user-imported models
 const gltfLoader = new GLTFLoader();
 
 // True Orthographic Isometric Camera for Perspective <-> Isometric switching
@@ -734,11 +735,7 @@ const cableCurve2 = new THREE.CatmullRomCurve3([
 const cable2 = new THREE.Mesh(new THREE.TubeGeometry(cableCurve2, 16, 0.005, 6, false), cableMat);
 tvGroup.add(cable2);
 
-// --- C. MODULAR WOODEN CONFERENCE TABLE (2x2 Grid, Center of Room) ---
-const tableGroup = new THREE.Group();
-tableGroup.position.set(0.45, 0, 0.35);
-scene.add(tableGroup);
-
+// --- C. CALIBRATED GLB CONFERENCE TABLE (Single large table from ./assets/models/table.glb) ---
 const oakTex = createHoneyOakTexture();
 const matOak = new THREE.MeshPhysicalMaterial({
     map: oakTex,
@@ -748,47 +745,17 @@ const matOak = new THREE.MeshPhysicalMaterial({
     clearcoatRoughness: 0.22
 });
 
-// 4 modular tabletops in a 2x2 grid (total ~1.46m wide x 2.52m long, y = 0.74m)
-const modW = 0.72, modL = 1.25, gap = 0.012;
-const tableLegMat = new THREE.MeshStandardMaterial({ color: 0x373a40, roughness: 0.45, metalness: 0.6 });
-
-const offsets = [
-    [-modW / 2 - gap / 2, -modL / 2 - gap / 2],
-    [modW / 2 + gap / 2, -modL / 2 - gap / 2],
-    [-modW / 2 - gap / 2, modL / 2 + gap / 2],
-    [modW / 2 + gap / 2, modL / 2 + gap / 2]
-];
-
-const tableModules = [];
-offsets.forEach(([ox, oz], idx) => {
-    const modGroup = new THREE.Group();
-    modGroup.name = `Table_Module_${idx + 1}`;
-    modGroup.position.set(ox, 0, oz);
-    tableGroup.add(modGroup);
-
-    const top = new THREE.Mesh(new THREE.BoxGeometry(modW, 0.036, modL), matOak);
-    top.position.set(0, 0.74, 0);
-    top.castShadow = true;
-    top.receiveShadow = true;
-    modGroup.add(top);
-
-    // Tubular dark grey legs at outer corners of each module
-    [-modW / 2 + 0.07, modW / 2 - 0.07].forEach(lx => {
-        [-modL / 2 + 0.08, modL / 2 - 0.08].forEach(lz => {
-            const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.72, 10), tableLegMat);
-            leg.position.set(lx, 0.36, lz);
-            leg.castShadow = true;
-            modGroup.add(leg);
-        });
-    });
-
-    tableModules.push(modGroup);
+const tableGroup = setupRoomTable({
+    scene,
+    gltfLoader,
+    matOak,
+    getEnvMapIntensity: () => currentEnvIntensity,
+    onLoaded: () => {
+        // Sync IBL intensity and selection OBB/inspector once table.glb finishes loading
+        applyEnvMapIntensity(currentEnvIntensity);
+        if (typeof refreshSelectionCard === 'function') refreshSelectionCard();
+    }
 });
-
-// Dark seam filler & slim center cable slot
-const cableSlot = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.038, 0.42), matBlackMatte);
-cableSlot.position.set(0, 0.741, -0.18);
-tableGroup.add(cableSlot);
 
 // --- D. CALIBRATED GLB STUDY CHAIRS (4 chairs loaded from ./assets/models/chair.glb) ---
 const chairPivots = setupRoomChairs({
@@ -1992,15 +1959,15 @@ const selectableCatalog = [
         getStatus: () => 'Tray & Caster Frame',
         onFocus: () => focusOnSelectedObject(wbStandGroup)
     },
-    ...tableModules.map((mod, i) => ({
-        id: `table_mod_${i + 1}`,
-        name: `Conference Desk #${i + 1}`,
-        category: 'Furniture',
-        object: mod,
+    {
+        id: 'conference_table',
+        name: 'Conference Table',
+        category: 'Furniture (GLB)',
+        object: tableGroup,
         pivotKey: null,
-        getStatus: () => 'Honey Oak Module',
-        onFocus: () => focusOnSelectedObject(mod)
-    })),
+        getStatus: () => (tableGroup.userData.isGlbTable ? 'table.glb • Single Table' : 'Loading GLB...'),
+        onFocus: () => focusOnSelectedObject(tableGroup)
+    },
     {
         id: 'cabinet',
         name: 'Network & Electrical Cabinet',

@@ -6,7 +6,16 @@ import * as THREE from 'three';
  */
 
 export const MODEL_ASSETS = {
-    chair: './assets/models/chair.glb'
+    chair: './assets/models/chair.glb',
+    table: './assets/models/table.glb'
+};
+
+export const TABLE_CONFIG = {
+    center: { x: 0.45, z: 0.35 },
+    targetWidth: 1.46,       // Total width along X (matches seating layout)
+    targetLength: 2.52,      // Total length along Z
+    targetHeight: 0.758,     // Tabletop height in meters (matches GLB_PLACEMENTS.table.y)
+    modelYawOffset: Math.PI / 2 // Rotate table.glb so its long axis aligns with Z
 };
 
 export const ROOM_DIMS = {
