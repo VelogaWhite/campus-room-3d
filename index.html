@@ -26,6 +26,9 @@
     <!-- 3D-Projected Floating HTML Status Badges (Spatial UI) -->
     <div id="spatial-labels-layer" class="fixed inset-0 z-10 pointer-events-none overflow-hidden"></div>
 
+    <!-- WebXR VR Entry Button Mount (Top-Left, non-overlapping with HUD) -->
+    <div id="vr-button-mount" class="fixed top-4 left-4 z-20"></div>
+
     <!-- Floating Collapsible Control Panel (Top-Right) -->
     <div id="control-panel" class="fixed top-4 right-4 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-2xl glass-panel text-zinc-100 shadow-2xl overflow-hidden transition-all duration-300">
         <!-- Header -->
@@ -233,14 +236,14 @@
     </div>
 
     <!-- Subtle Bottom-Left Interaction Hint -->
-    <div class="fixed bottom-4 left-4 z-10 pointer-events-none hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl glass-panel text-[11px] text-zinc-300 shadow-lg">
+    <div id="desktop-hint" class="fixed bottom-4 left-4 z-10 pointer-events-none hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl glass-panel text-[11px] text-zinc-300 shadow-lg">
         <span>Drag to orbit</span>
         <span class="opacity-40">&bull;</span>
-        <span>Scroll to zoom</span>
+        <span>WASD / Arrows to walk</span>
         <span class="opacity-40">&bull;</span>
-        <span>Right-drag to pan</span>
+        <span class="text-amber-300">Click part to select</span>
         <span class="opacity-40">&bull;</span>
-        <span class="text-amber-300">Click any 3D part to select</span>
+        <span id="collider-hint-status">C: Colliders</span>
     </div>
 
     <!-- Main Three.js Application -->

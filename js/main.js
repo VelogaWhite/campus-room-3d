@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { ROOM_DIMS, ORTHO_FRUSTUM, GLB_PLACEMENTS, CAMERA_PRESETS } from './config.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { ROOM_DIMS, ROOM_BOUNDS, COLLISION_CONFIG, ORTHO_FRUSTUM, GLB_PLACEMENTS, CAMERA_PRESETS } from './config.js';
 import { createVinylFloorTexture, createHoneyOakTexture, createNoticePosterTexture, createTVSlideTexture } from './textures.js';
 import { setupRoomChairs } from './chairLoader.js';
 import { setupRoomTable } from './tableLoader.js';
+import { createCollisionSystem } from './collision.js';
+import { setupWebXR } from './xrManager.js';
 
 // =========================================================================
 // 2. SCENE, RENDERER, CAMERA & CONTROLS SETUP
@@ -21,7 +25,12 @@ const perspectiveCamera = new THREE.PerspectiveCamera(50, initAspect, 0.1, 60);
 perspectiveCamera.position.set(-0.28, 1.48, 2.38);
 
 // Shared GLTF/GLB loader for room assets (chair.glb, table.glb) and user-imported models
+// Configured with both DRACOLoader and MeshoptDecoder to support compressed GLB assets
 const gltfLoader = new GLTFLoader();
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+gltfLoader.setDRACOLoader(dracoLoader);
+gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 
 // True Orthographic Isometric Camera for Perspective <-> Isometric switching
 const orthoCamera = new THREE.OrthographicCamera(
@@ -745,30 +754,84 @@ const matOak = new THREE.MeshPhysicalMaterial({
     clearcoatRoughness: 0.22
 });
 
+// Shared 2D XZ collision system (Circle vs AABB + Room Bounds) for Desktop & WebXR VR
+const collisionSystem = createCollisionSystem({ scene });
+
 const tableGroup = setupRoomTable({
     scene,
     gltfLoader,
     matOak,
     getEnvMapIntensity: () => currentEnvIntensity,
     onLoaded: () => {
+        // Re-register table collider once table.glb finishes loading and calibration
+        collisionSystem.registerObstacle('conference_table', tableGroup, {
+            padding: -0.02,
+            label: 'Conference Table (GLB)'
+        });
         // Sync IBL intensity and selection OBB/inspector once table.glb finishes loading
         applyEnvMapIntensity(currentEnvIntensity);
         if (typeof refreshSelectionCard === 'function') refreshSelectionCard();
     }
 });
 
-// --- D. CALIBRATED GLB STUDY CHAIRS (4 chairs loaded from ./assets/models/chair.glb) ---
-const chairPivots = setupRoomChairs({
+// Register static room & furniture obstacles (excluding floor, ceiling, lights, wall fans, cables)
+collisionSystem.registerObstacle('column', columnMesh, { label: 'Structural Column' });
+collisionSystem.registerObstacle('cabinet', cabinetGroup, { label: 'Network Cabinet' });
+collisionSystem.registerObstacle('whiteboard', wbGroup, {
+    paddingX: -0.08,
+    paddingZ: -0.03,
+    label: 'Mobile Whiteboard'
+});
+collisionSystem.registerObstacle('tv_cart', [tvStandGroup, tvHeadPivot], {
+    padding: -0.04,
+    label: 'Smart TV Cart'
+});
+// Register placeholder table bounds until table.glb replaces it in onLoaded
+collisionSystem.registerObstacle('conference_table', tableGroup, {
+    padding: -0.02,
+    label: 'Conference Table (Placeholder)'
+});
+
+// --- D. CALIBRATED GLB STUDY CHAIRS (4 instanced chairs from ./assets/models/chair.glb) ---
+let registerChairColliders = () => {};
+const {
+    chairPivots,
+    chairInstancedGroup,
+    syncInstances: syncChairInstances
+} = setupRoomChairs({
     scene,
     gltfLoader,
     matChrome,
     getEnvMapIntensity: () => currentEnvIntensity,
     onLoaded: () => {
+        // Register final calibrated per-instance chair colliders from InstancedMesh transforms
+        registerChairColliders();
         // Sync IBL intensity and selection OBB/inspector once chair.glb finishes loading
         applyEnvMapIntensity(currentEnvIntensity);
         if (typeof refreshSelectionCard === 'function') refreshSelectionCard();
     }
 });
+
+registerChairColliders = () => {
+    // Once chair.glb is instanced, compute each instance's exact world AABB directly from
+    // InstancedMesh geometry.boundingBox * (mesh.matrixWorld * instanceMatrix)
+    if (chairInstancedGroup.children.length > 0) {
+        collisionSystem.registerInstancedObstacles('chair', chairInstancedGroup, {
+            padding: -0.08,
+            labelPrefix: 'Study Chair'
+        });
+        return;
+    }
+    // Before GLB finishes loading, register individual procedural placeholder bounds
+    chairPivots.forEach((pivot, i) => {
+        collisionSystem.registerObstacle(`chair_${i + 1}`, pivot, {
+            padding: -0.08,
+            label: `Study Chair #${i + 1} (Placeholder)`
+        });
+    });
+};
+// Register placeholder chair bounds until chair.glb replaces them in onLoaded
+registerChairColliders();
 tvHeadPivot.userData.baseRotation = tvHeadPivot.rotation.clone();
 wbBoardPivot.userData.baseRotation = wbBoardPivot.rotation.clone();
 
@@ -910,6 +973,7 @@ function rpmToVisualRadPerSec(rpm) {
 const cameraPresets = CAMERA_PRESETS;
 
 let isTransitioning = false;
+let enforceOrbitCollision = false;
 const targetCamPos = new THREE.Vector3();
 const targetLookAt = new THREE.Vector3();
 let targetOrthoZoom = 1.0;
@@ -978,6 +1042,7 @@ function focusCameraLerp(pos, target, options = {}) {
     targetLookAt.copy(target);
     targetOrthoZoom = options.orthoZoom ?? 1.0;
     isTransitioning = true;
+    enforceOrbitCollision = false;
 }
 
 function goToPreset(name) {
@@ -996,9 +1061,10 @@ function goToPreset(name) {
     });
 }
 
-// Stop camera preset lerp if user manually drags/zooms
+// Stop camera preset lerp & enable OrbitControls collision when user manually drags/zooms
 controls.addEventListener('start', () => {
     isTransitioning = false;
+    enforceOrbitCollision = true;
 });
 
 // =========================================================================
@@ -1090,8 +1156,9 @@ document.getElementById('lighting-select').addEventListener('change', e => {
     applyLightingMode(e.target.value);
 });
 
-// Responsive window resize (updates both Perspective and Orthographic cameras)
+// Responsive window resize (updates both Perspective and Orthographic cameras; skipped during XR)
 window.addEventListener('resize', () => {
+    if (renderer.xr.isPresenting) return;
     const aspect = window.innerWidth / window.innerHeight;
     perspectiveCamera.aspect = aspect;
     perspectiveCamera.updateProjectionMatrix();
@@ -1805,7 +1872,11 @@ function computeCleanBox3(obj, targetBox) {
     const prevAxesParent = pivotAxesHelper.parent;
     if (prevAxesParent) prevAxesParent.remove(pivotAxesHelper);
     obj.updateWorldMatrix(true, true);
-    targetBox.setFromObject(obj);
+    if (obj.userData && obj.userData.instancedLocalBox) {
+        targetBox.copy(obj.userData.instancedLocalBox).applyMatrix4(obj.matrixWorld);
+    } else {
+        targetBox.setFromObject(obj);
+    }
     if (prevAxesParent) prevAxesParent.add(pivotAxesHelper);
     return targetBox;
 }
@@ -1816,6 +1887,13 @@ function computeLocalBox3(obj, outBox) {
 
     outBox.makeEmpty();
     obj.updateWorldMatrix(true, true);
+
+    if (obj.userData && obj.userData.instancedLocalBox) {
+        outBox.copy(obj.userData.instancedLocalBox);
+        if (prevAxesParent) prevAxesParent.add(pivotAxesHelper);
+        return outBox;
+    }
+
     _obbInvRoot.copy(obj.matrixWorld).invert();
 
     obj.traverse(child => {
@@ -1854,9 +1932,9 @@ function focusOnSelectedObject(obj) {
     ).normalize();
     const dist = Math.min(Math.max(radius * 2.35, 1.1), 3.4);
     const pos = center.clone().addScaledVector(camDir, dist);
-    pos.x = THREE.MathUtils.clamp(pos.x, -1.85, 1.85);
-    pos.y = THREE.MathUtils.clamp(pos.y, 0.75, 2.55);
-    pos.z = THREE.MathUtils.clamp(pos.z, -2.15, 2.25);
+    pos.x = THREE.MathUtils.clamp(pos.x, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
+    pos.y = THREE.MathUtils.clamp(pos.y, ROOM_BOUNDS.minY, ROOM_BOUNDS.maxY);
+    pos.z = THREE.MathUtils.clamp(pos.z, ROOM_BOUNDS.minZ, ROOM_BOUNDS.maxZ);
 
     focusCameraLerp(pos, center, {
         isoPos: new THREE.Vector3(-4.0, 3.8, 4.0),
@@ -2005,12 +2083,13 @@ const selectableCatalog = [
         getStatus: () => {
             const baseY = chair.userData.baseRotation ? chair.userData.baseRotation.y : 0;
             const deg = Math.round(THREE.MathUtils.radToDeg(chair.rotation.y - baseY));
-            const src = chair.userData.isGlbChair ? 'chair.glb' : 'Loading GLB...';
+            const src = chair.userData.isGlbChair ? 'chair.glb (Instanced)' : 'Loading GLB...';
             return `${src} • Swivel: ${deg}°`;
         },
         getActionLabel: () => 'Swivel +30°',
         onAction: () => {
             chair.rotation.y += THREE.MathUtils.degToRad(30);
+            syncChairInstances();
             if (glbState.activePivotKey === `builtin:chair${i}`) syncPivotSliderFromActive();
             refreshSelectionCard();
         },
@@ -2018,7 +2097,16 @@ const selectableCatalog = [
     }))
 ];
 
-function resolveSelectableFromHit(hitObj) {
+function resolveSelectableFromHit(hitObj, instanceId) {
+    // 0) Resolve InstancedMesh hits (e.g., instanced study chairs) directly via instanceId
+    if (typeof instanceId === 'number' && hitObj.userData && hitObj.userData.chairInstancePivots) {
+        const pivot = hitObj.userData.chairInstancePivots[instanceId];
+        if (pivot) {
+            const found = selectableCatalog.find(item => item.object === pivot);
+            if (found) return found;
+        }
+    }
+
     // 1) Check if hit belongs to a loaded .glb sub-part first
     if (glbState.modelRoot) {
         let glbMatchKey = null;
@@ -2063,6 +2151,7 @@ function resolveSelectableFromHit(hitObj) {
 
 function getRaycastTargets() {
     const roots = selectableCatalog.map(item => item.object);
+    roots.push(chairInstancedGroup);
     if (glbState.rootPivot) roots.unshift(glbState.rootPivot);
     return roots;
 }
@@ -2169,7 +2258,7 @@ function pickSelectableAtClientPos(clientX, clientY) {
     const hits = raycaster.intersectObjects(getRaycastTargets(), true);
     for (const hit of hits) {
         if (!hit.object.isMesh || !hit.object.visible) continue;
-        const entry = resolveSelectableFromHit(hit.object);
+        const entry = resolveSelectableFromHit(hit.object, hit.instanceId);
         if (entry) return entry;
     }
     return null;
@@ -2178,6 +2267,7 @@ function pickSelectableAtClientPos(clientX, clientY) {
 // Hover cursor feedback (throttled via rAF-friendly timestamp check)
 let lastHoverCheck = 0;
 renderer.domElement.addEventListener('pointermove', e => {
+    if (renderer.xr.isPresenting) return;
     const now = performance.now();
     if (now - lastHoverCheck < 50) return;
     lastHoverCheck = now;
@@ -2190,10 +2280,12 @@ renderer.domElement.addEventListener('pointermove', e => {
 });
 
 renderer.domElement.addEventListener('pointerdown', e => {
+    if (renderer.xr.isPresenting) return;
     pointerDownPos = { x: e.clientX, y: e.clientY };
 });
 
 renderer.domElement.addEventListener('pointerup', e => {
+    if (renderer.xr.isPresenting) return;
     if (e.button !== 0) return; // Left-click only
     const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
     if (dist > 6) return; // Ignore orbit drags
@@ -2233,9 +2325,108 @@ btnSelPivot.addEventListener('click', () => {
     attachAxesToActivePivot();
 });
 
+// Desktop WASD / Arrow-key walking + 'C' collision debug visualizer toggle
+const pressedMoveKeys = new Set();
+const DESKTOP_MOVE_CODES = new Set([
+    'KeyW', 'KeyA', 'KeyS', 'KeyD',
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'
+]);
+const _deskForward = new THREE.Vector3();
+const _deskRight = new THREE.Vector3();
+const _deskMove = new THREE.Vector3();
+const _deskUp = new THREE.Vector3(0, 1, 0);
+const colliderHintEl = document.getElementById('collider-hint-status');
+
+function isTypingInFormField(target) {
+    if (!target) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function updateColliderHintUI() {
+    if (!colliderHintEl) return;
+    const on = collisionSystem.isDebugVisible();
+    colliderHintEl.textContent = on ? 'C: Colliders ON' : 'C: Colliders';
+    colliderHintEl.classList.toggle('text-cyan-300', on);
+}
+
 window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && selectedEntry) clearSelection();
+    if (isTypingInFormField(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (e.code === 'KeyC' && !e.repeat) {
+        collisionSystem.toggleDebug();
+        updateColliderHintUI();
+        return;
+    }
+
+    if (renderer.xr.isPresenting) return;
+
+    if (DESKTOP_MOVE_CODES.has(e.code)) {
+        pressedMoveKeys.add(e.code);
+        e.preventDefault();
+    }
 });
+
+window.addEventListener('keyup', e => {
+    if (DESKTOP_MOVE_CODES.has(e.code)) {
+        pressedMoveKeys.delete(e.code);
+    }
+});
+
+window.addEventListener('blur', () => {
+    pressedMoveKeys.clear();
+});
+
+function updateDesktopKeyboardWalk(dt) {
+    if (renderer.xr.isPresenting) return;
+    if (pressedMoveKeys.size === 0) return;
+    if (state.projection !== 'perspective') return;
+
+    let forwardInput = 0;
+    let rightInput = 0;
+    if (pressedMoveKeys.has('KeyW') || pressedMoveKeys.has('ArrowUp')) forwardInput += 1;
+    if (pressedMoveKeys.has('KeyS') || pressedMoveKeys.has('ArrowDown')) forwardInput -= 1;
+    if (pressedMoveKeys.has('KeyD') || pressedMoveKeys.has('ArrowRight')) rightInput += 1;
+    if (pressedMoveKeys.has('KeyA') || pressedMoveKeys.has('ArrowLeft')) rightInput -= 1;
+
+    if (forwardInput === 0 && rightInput === 0) return;
+
+    isTransitioning = false;
+    enforceOrbitCollision = true;
+
+    perspectiveCamera.getWorldDirection(_deskForward);
+    _deskForward.y = 0;
+    if (_deskForward.lengthSq() < 1e-6) return;
+    _deskForward.normalize();
+    _deskRight.crossVectors(_deskForward, _deskUp).normalize();
+
+    _deskMove
+        .set(0, 0, 0)
+        .addScaledVector(_deskForward, forwardInput)
+        .addScaledVector(_deskRight, rightInput);
+    if (_deskMove.lengthSq() > 1) _deskMove.normalize();
+
+    const step = COLLISION_CONFIG.desktopMoveSpeed * dt;
+    const prevX = perspectiveCamera.position.x;
+    const prevZ = perspectiveCamera.position.z;
+    const desiredX = prevX + _deskMove.x * step;
+    const desiredZ = prevZ + _deskMove.z * step;
+
+    const resolved = state.cutaway
+        ? { x: desiredX, z: desiredZ }
+        : collisionSystem.resolveCollision(desiredX, desiredZ);
+
+    const appliedDx = resolved.x - prevX;
+    const appliedDz = resolved.z - prevZ;
+
+    perspectiveCamera.position.x += appliedDx;
+    perspectiveCamera.position.z += appliedDz;
+    controls.target.x += appliedDx;
+    controls.target.z += appliedDz;
+}
+
+updateColliderHintUI();
 
 // Initialize pivot UI, fan readout, spatial tags, and optional ?glb=<url> auto-load
 rebuildPivotDropdown();
@@ -2249,15 +2440,82 @@ if (initialGlbUrl) {
     loadGLBFromUrl(initialGlbUrl, nameFromUrl).catch(() => {});
 }
 
-// Expose calibration, pivot, camera, spatial & raycasting API for programmatic use
+// =========================================================================
+// 9D. WEBXR VR MANAGER (Player Rig, VRButton, Controllers & Locomotion)
+// =========================================================================
+
+const xrManager = setupWebXR({
+    scene,
+    renderer,
+    perspectiveCamera,
+    controls,
+    collisionSystem,
+    buttonMountEl: document.getElementById('vr-button-mount'),
+    getDesktopSnapshot: () => ({
+        projection: state.projection,
+        cutaway: state.cutaway,
+        camPos: activeCamera.position.clone(),
+        camQuat: activeCamera.quaternion.clone(),
+        orthoZoom: orthoCamera.zoom,
+        controlsTarget: controls.target.clone(),
+        controlsEnabled: controls.enabled
+    }),
+    prepareForVR: () => {
+        isTransitioning = false;
+        enforceOrbitCollision = false;
+        pressedMoveKeys.clear();
+        // WebXR requires the PerspectiveCamera and full enclosed room (no cutaway)
+        if (state.projection !== 'perspective') {
+            setProjectionMode('perspective');
+        }
+        if (state.cutaway) {
+            setCutaway(false);
+        }
+        clearSelection();
+    },
+    restoreFromVR: snapshot => {
+        isTransitioning = false;
+        setCutaway(snapshot.cutaway);
+
+        const aspect = window.innerWidth / window.innerHeight;
+        perspectiveCamera.aspect = aspect;
+        perspectiveCamera.updateProjectionMatrix();
+        updateOrthoFrustum(aspect);
+
+        if (snapshot.projection === 'isometric') {
+            setProjectionMode('isometric');
+            orthoCamera.position.copy(snapshot.camPos);
+            orthoCamera.quaternion.copy(snapshot.camQuat);
+            orthoCamera.zoom = snapshot.orthoZoom;
+            orthoCamera.updateProjectionMatrix();
+        } else {
+            setProjectionMode('perspective');
+            perspectiveCamera.position.copy(snapshot.camPos);
+            perspectiveCamera.quaternion.copy(snapshot.camQuat);
+        }
+
+        controls.object = activeCamera;
+        controls.target.copy(snapshot.controlsTarget);
+        controls.enabled = snapshot.controlsEnabled;
+        controls.update();
+
+        spatialLayerEl.style.display = state.showSpatialTags ? 'block' : 'none';
+        updateSpatialTagPositions();
+    }
+});
+
+// Expose calibration, pivot, camera, spatial, raycasting & WebXR API for programmatic use
 window.roomApp = {
     scene,
+    playerRig: xrManager.playerRig,
     perspectiveCamera,
     orthoCamera,
     getActiveCamera: () => activeCamera,
     setProjectionMode,
     focusCameraLerp,
     renderer,
+    xrManager,
+    collisionSystem,
     loadGLBFromUrl,
     calibrateModelWithBox3,
     ensurePartPivot,
@@ -2269,33 +2527,58 @@ window.roomApp = {
 };
 
 // =========================================================================
-// 10. ANIMATION LOOP
+// 10. ANIMATION LOOP (WebXR-compatible via renderer.setAnimationLoop)
 // =========================================================================
 
 const clock = new THREE.Clock();
 
 function animate() {
-    requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.05);
+    const isPresenting = renderer.xr.isPresenting;
 
-    // Smooth camera preset / focus zoom lerp (supports both Perspective & Isometric Ortho)
-    if (isTransitioning) {
-        const lerpAlpha = 1 - Math.exp(-5.5 * dt);
-        activeCamera.position.lerp(targetCamPos, lerpAlpha);
-        controls.target.lerp(targetLookAt, lerpAlpha);
+    if (isPresenting) {
+        // VR locomotion, snap turning & room-boundary clamping
+        xrManager.update(dt);
+    } else {
+        // Smooth camera preset / focus zoom lerp (supports both Perspective & Isometric Ortho)
+        if (isTransitioning) {
+            const lerpAlpha = 1 - Math.exp(-5.5 * dt);
+            activeCamera.position.lerp(targetCamPos, lerpAlpha);
+            controls.target.lerp(targetLookAt, lerpAlpha);
 
-        let zoomDone = true;
-        if (activeCamera === orthoCamera) {
-            orthoCamera.zoom += (targetOrthoZoom - orthoCamera.zoom) * lerpAlpha;
-            orthoCamera.updateProjectionMatrix();
-            zoomDone = Math.abs(orthoCamera.zoom - targetOrthoZoom) < 0.01;
+            let zoomDone = true;
+            if (activeCamera === orthoCamera) {
+                orthoCamera.zoom += (targetOrthoZoom - orthoCamera.zoom) * lerpAlpha;
+                orthoCamera.updateProjectionMatrix();
+                zoomDone = Math.abs(orthoCamera.zoom - targetOrthoZoom) < 0.01;
+            }
+
+            if (activeCamera.position.distanceTo(targetCamPos) < 0.015 &&
+                controls.target.distanceTo(targetLookAt) < 0.015 &&
+                zoomDone) {
+                isTransitioning = false;
+            }
         }
 
-        if (activeCamera.position.distanceTo(targetCamPos) < 0.015 &&
-            controls.target.distanceTo(targetLookAt) < 0.015 &&
-            zoomDone) {
-            isTransitioning = false;
+        updateDesktopKeyboardWalk(dt);
+        controls.update();
+
+        // Enforce room/furniture collision during user-driven Perspective desktop navigation
+        if (enforceOrbitCollision && !isTransitioning && state.projection === 'perspective' && !state.cutaway) {
+            const res = collisionSystem.resolveCollision(
+                perspectiveCamera.position.x,
+                perspectiveCamera.position.z
+            );
+            if (res.collided) {
+                perspectiveCamera.position.x = res.x;
+                perspectiveCamera.position.z = res.z;
+            }
         }
+
+        collisionSystem.updateDebugPlayerPos(
+            perspectiveCamera.position.x,
+            perspectiveCamera.position.z
+        );
     }
 
     // Smooth sliding glass door animation
@@ -2311,14 +2594,21 @@ function animate() {
         });
     }
 
+    // Sync InstancedMesh matrices & chair colliders only when a chair pivot actually moved/swiveled
+    if (syncChairInstances()) {
+        registerChairColliders();
+    }
+
     // Keep 3D selection Box3 highlight tracking moving/rotating selected parts
     if (selectedEntry) {
         updateSelectionHighlight();
     }
 
-    controls.update();
     renderer.render(scene, activeCamera);
-    updateSpatialTagPositions();
+
+    if (!isPresenting) {
+        updateSpatialTagPositions();
+    }
 }
 
-animate();
+renderer.setAnimationLoop(animate);

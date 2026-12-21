@@ -120,7 +120,12 @@ export function setupRoomTable({
             const { tableModel, scaledSize, scaleVec } = buildCalibratedTable(rawScene, envIntensity);
 
             if (tableGroup.userData.placeholder) {
-                tableGroup.remove(tableGroup.userData.placeholder);
+                const ph = tableGroup.userData.placeholder;
+                tableGroup.remove(ph);
+                ph.traverse(child => {
+                    if (child.isMesh && child.geometry) child.geometry.dispose();
+                });
+                tableLegMat.dispose();
                 tableGroup.userData.placeholder = null;
             }
 

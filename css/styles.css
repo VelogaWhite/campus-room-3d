@@ -93,3 +93,47 @@ canvas {
 .toggle-thumb {
     transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+/* WebXR VRButton Mount (overrides Three.js VRButton inline positioning to avoid HUD overlap) */
+#vr-button-mount .vr-entry-btn {
+    position: static !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    bottom: auto !important;
+    left: auto !important;
+    width: auto !important;
+    min-width: 118px;
+    padding: 9px 16px !important;
+    border-radius: 14px !important;
+    background: rgba(24, 24, 27, 0.82) !important;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(251, 191, 36, 0.45) !important;
+    color: #fef3c7 !important;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.02em;
+    text-decoration: none !important;
+    opacity: 0.96 !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.15s ease, color 0.2s ease;
+}
+
+#vr-button-mount .vr-entry-btn:hover {
+    background: rgba(245, 158, 11, 0.92) !important;
+    border-color: rgba(251, 191, 36, 1) !important;
+    color: #18181b !important;
+    opacity: 1 !important;
+    transform: translateY(-1px);
+}
+
+/* Hide desktop-only HUD, labels, inspector, and hints while an active WebXR VR session is running */
+body.xr-active #control-panel,
+body.xr-active #spatial-labels-layer,
+body.xr-active #selection-card,
+body.xr-active #desktop-hint,
+body.xr-active #drop-overlay {
+    display: none !important;
+}

@@ -24,6 +24,51 @@ export const ROOM_DIMS = {
     height: 3.0
 };
 
+/**
+ * Interior walk/camera boundary derived from ROOM_DIMS (4.4m x 5.2m, centered at 0,0)
+ * with 0.35m wall clearance and 0.45m back-wall/column clearance.
+ * Shared by desktop focus clamping and WebXR VR locomotion.
+ */
+export const ROOM_BOUNDS = {
+    minX: -(ROOM_DIMS.width / 2) + 0.35,  // -1.85m
+    maxX: (ROOM_DIMS.width / 2) - 0.35,   // +1.85m
+    minY: 0.75,
+    maxY: 2.55,
+    minZ: -(ROOM_DIMS.depth / 2) + 0.45,  // -2.15m
+    maxZ: (ROOM_DIMS.depth / 2) - 0.35    // +2.25m
+};
+
+/**
+ * Shared 2D XZ Circle-vs-AABB collision configuration (1 unit = 1 meter).
+ * Inner room walls include ~4cm trim/frame offset; playerRadius = 0.25m (0.50m body width)
+ * keeps all 4 aisles around the conference table comfortably navigable.
+ */
+export const COLLISION_CONFIG = {
+    playerRadius: 0.25,
+    solverIterations: 3,
+    wallTrim: 0.04,
+    innerRoomBounds: {
+        minX: -(ROOM_DIMS.width / 2) + 0.04,  // -2.16m
+        maxX: (ROOM_DIMS.width / 2) - 0.04,   // +2.16m
+        minZ: -(ROOM_DIMS.depth / 2) + 0.04,  // -2.56m
+        maxZ: (ROOM_DIMS.depth / 2) - 0.04    // +2.56m
+    },
+    desktopMoveSpeed: 2.2,  // WASD / Arrow-key walk speed on desktop (m/s)
+    debugVisible: false     // Toggle at runtime with 'C' key on desktop
+};
+
+/**
+ * WebXR VR locomotion, snap-turn, and controller configuration (1 unit = 1 meter).
+ */
+export const XR_CONFIG = {
+    moveSpeed: 1.8,                 // Smooth walk speed in m/s (left thumbstick)
+    snapTurnAngle: Math.PI / 6,     // 30° snap turn (right thumbstick)
+    stickDeadzone: 0.18,            // Ignore small thumbstick drift
+    snapTurnThreshold: 0.65,        // Stick deflection to trigger a snap turn
+    snapTurnResetThreshold: 0.30,   // Stick must return below this before next turn
+    controllerRayLength: 3.5        // Visual laser ray length in meters
+};
+
 export const ORTHO_FRUSTUM = 6.2;
 
 /**

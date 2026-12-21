@@ -6,24 +6,11 @@ import { createChairPerforationAlphaMap } from './textures.js';
  * Creates a lightweight procedural yellow chair mesh used as an instant placeholder
  * while ./assets/models/chair.glb loads (and as an offline fallback).
  */
-function createFallbackChairMesh(matChrome) {
+function createFallbackChairMesh(matChrome, sharedFallbackMats) {
     const fallbackGroup = new THREE.Group();
     fallbackGroup.name = 'Chair_Fallback_Procedural';
 
-    const alphaMap = createChairPerforationAlphaMap();
-    const matYellowPlastic = new THREE.MeshStandardMaterial({
-        color: 0xf7db17,
-        roughness: 0.36,
-        metalness: 0.02
-    });
-    const matYellowPerforated = new THREE.MeshStandardMaterial({
-        color: 0xf7db17,
-        roughness: 0.36,
-        metalness: 0.02,
-        alphaMap,
-        alphaTest: 0.5,
-        side: THREE.DoubleSide
-    });
+    const { matYellowPlastic, matYellowPerforated } = sharedFallbackMats;
 
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.032, 0.43), matYellowPlastic);
     seat.position.set(0, 0.45, 0.02);
@@ -68,8 +55,9 @@ function createFallbackChairMesh(matChrome) {
  * - Uniformly scales height to CHAIR_CONFIG.targetHeight
  * - Centers X and Z around 0 and rests bottom (min.y) cleanly on floor y = 0
  * - Applies CHAIR_CONFIG.modelYawOffset so the chair faces local +Z
+ * - Extracts mesh parts + calibrated local matrices for THREE.InstancedMesh rendering
  */
-function buildCalibratedChairTemplate(gltfScene, envMapIntensity) {
+function buildCalibratedChairData(gltfScene, envMapIntensity) {
     const calibratedWrapper = new THREE.Group();
     calibratedWrapper.name = 'Chair_GLB_Calibrated';
 
@@ -94,12 +82,15 @@ function buildCalibratedChairTemplate(gltfScene, envMapIntensity) {
     orientGroup.position.x -= scaledCenter.x;
     orientGroup.position.z -= scaledCenter.z;
     orientGroup.position.y -= scaledBox.min.y;
+    calibratedWrapper.updateWorldMatrix(true, true);
 
-    // Configure shadows, SRGBColorSpace maps, and RoomEnvironment IBL
+    // Exact pivot-local bounds for tight OBB highlight & camera focus
+    const localBounds = new THREE.Box3().setFromObject(calibratedWrapper);
+
+    // Collect every mesh (supports both single-mesh and multi-mesh GLBs)
+    const meshParts = [];
     gltfScene.traverse(child => {
-        if (!child.isMesh) return;
-        child.castShadow = true;
-        child.receiveShadow = true;
+        if (!child.isMesh || !child.geometry) return;
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         mats.forEach(mat => {
             if (!mat) return;
@@ -107,15 +98,23 @@ function buildCalibratedChairTemplate(gltfScene, envMapIntensity) {
             if (mat.emissiveMap) mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
             if ('envMapIntensity' in mat) mat.envMapIntensity = envMapIntensity;
         });
+
+        meshParts.push({
+            geometry: child.geometry,
+            material: child.material,
+            localMatrix: child.matrixWorld.clone()
+        });
     });
 
-    return { template: calibratedWrapper, scaledSize, scaleFactor };
+    return { meshParts, localBounds, scaledSize, scaleFactor };
 }
 
 /**
  * Creates 4 floor-anchored THREE.Group chair pivots around the conference table,
  * then loads ./assets/models/chair.glb once via GLTFLoader, calibrates it with
- * THREE.Box3, and populates all 4 chair pivots with shared-resource clones.
+ * THREE.Box3, and renders all 4 chairs via THREE.InstancedMesh (1 draw call per
+ * unique mesh part instead of 4 separate cloned subtrees) while preserving
+ * per-chair pivot swiveling, raycasting selection, and tight OBB bounds.
  */
 export function setupRoomChairs({
     scene,
@@ -124,6 +123,24 @@ export function setupRoomChairs({
     getEnvMapIntensity,
     onLoaded
 }) {
+    // Shared fallback materials for procedural placeholders (disposed once GLB loads)
+    const fallbackAlphaMap = createChairPerforationAlphaMap();
+    const sharedFallbackMats = {
+        matYellowPlastic: new THREE.MeshStandardMaterial({
+            color: 0xf7db17,
+            roughness: 0.36,
+            metalness: 0.02
+        }),
+        matYellowPerforated: new THREE.MeshStandardMaterial({
+            color: 0xf7db17,
+            roughness: 0.36,
+            metalness: 0.02,
+            alphaMap: fallbackAlphaMap,
+            alphaTest: 0.5,
+            side: THREE.DoubleSide
+        })
+    };
+
     const chairPivots = CHAIR_CONFIG.slots.map((slot, idx) => {
         const pivot = new THREE.Group();
         pivot.name = `Chair_${idx + 1}_Pivot`;
@@ -131,15 +148,77 @@ export function setupRoomChairs({
         pivot.rotation.y = slot.rotY;
         pivot.userData.baseRotation = pivot.rotation.clone();
         pivot.userData.isGlbChair = false;
+        pivot.userData.chairIndex = idx;
 
         // Instant lightweight placeholder while chair.glb loads
-        const placeholder = createFallbackChairMesh(matChrome);
+        const placeholder = createFallbackChairMesh(matChrome, sharedFallbackMats);
         pivot.userData.placeholder = placeholder;
         pivot.add(placeholder);
 
         scene.add(pivot);
         return pivot;
     });
+
+    // Container holding the InstancedMesh(es) for all 4 chairs (included in raycasting)
+    const chairInstancedGroup = new THREE.Group();
+    chairInstancedGroup.name = 'Chairs_GLB_InstancedGroup';
+    scene.add(chairInstancedGroup);
+
+    const instancedParts = [];
+    const _instanceMatrix = new THREE.Matrix4();
+    const lastTransforms = chairPivots.map(() => new Float32Array(9));
+    let hasSyncedOnce = false;
+
+    /**
+     * Checks if any chair pivot moved/swiveled and updates InstancedMesh matrices.
+     * Zero GPU uploads on idle frames.
+     */
+    function syncInstances(force = false) {
+        if (instancedParts.length === 0) return false;
+
+        let dirty = force || !hasSyncedOnce;
+        if (!dirty) {
+            for (let i = 0; i < chairPivots.length; i++) {
+                const p = chairPivots[i];
+                const prev = lastTransforms[i];
+                if (
+                    prev[0] !== p.position.x || prev[1] !== p.position.y || prev[2] !== p.position.z ||
+                    prev[3] !== p.rotation.x || prev[4] !== p.rotation.y || prev[5] !== p.rotation.z ||
+                    prev[6] !== p.scale.x || prev[7] !== p.scale.y || prev[8] !== p.scale.z
+                ) {
+                    dirty = true;
+                    break;
+                }
+            }
+        }
+
+        if (!dirty) return false;
+
+        for (let i = 0; i < chairPivots.length; i++) {
+            const p = chairPivots[i];
+            p.updateMatrixWorld(true);
+
+            const prev = lastTransforms[i];
+            prev[0] = p.position.x; prev[1] = p.position.y; prev[2] = p.position.z;
+            prev[3] = p.rotation.x; prev[4] = p.rotation.y; prev[5] = p.rotation.z;
+            prev[6] = p.scale.x;    prev[7] = p.scale.y;    prev[8] = p.scale.z;
+
+            for (let j = 0; j < instancedParts.length; j++) {
+                const part = instancedParts[j];
+                _instanceMatrix.multiplyMatrices(p.matrixWorld, part.localMatrix);
+                part.instancedMesh.setMatrixAt(i, _instanceMatrix);
+            }
+        }
+
+        for (let j = 0; j < instancedParts.length; j++) {
+            const mesh = instancedParts[j].instancedMesh;
+            mesh.instanceMatrix.needsUpdate = true;
+            mesh.computeBoundingSphere();
+        }
+
+        hasSyncedOnce = true;
+        return true;
+    }
 
     gltfLoader.load(
         MODEL_ASSETS.chair,
@@ -148,22 +227,45 @@ export function setupRoomChairs({
             if (!rawScene) return;
 
             const envIntensity = typeof getEnvMapIntensity === 'function' ? getEnvMapIntensity() : 0.45;
-            const { template, scaledSize, scaleFactor } = buildCalibratedChairTemplate(rawScene, envIntensity);
+            const { meshParts, localBounds, scaledSize, scaleFactor } = buildCalibratedChairData(rawScene, envIntensity);
 
-            chairPivots.forEach((pivot, idx) => {
-                // Remove temporary placeholder mesh
+            // Build one THREE.InstancedMesh per unique mesh part in the GLB
+            meshParts.forEach((part, partIdx) => {
+                const instMesh = new THREE.InstancedMesh(part.geometry, part.material, chairPivots.length);
+                instMesh.name = `Chair_GLB_Instanced_${partIdx}`;
+                instMesh.castShadow = true;
+                instMesh.receiveShadow = true;
+                instMesh.userData.chairInstancePivots = chairPivots;
+                chairInstancedGroup.add(instMesh);
+
+                instancedParts.push({
+                    instancedMesh: instMesh,
+                    localMatrix: part.localMatrix
+                });
+            });
+
+            // Remove & dispose temporary procedural placeholders and store exact pivot-local bounds
+            chairPivots.forEach(pivot => {
                 if (pivot.userData.placeholder) {
-                    pivot.remove(pivot.userData.placeholder);
+                    const ph = pivot.userData.placeholder;
+                    pivot.remove(ph);
+                    ph.traverse(child => {
+                        if (child.isMesh && child.geometry) child.geometry.dispose();
+                    });
                     pivot.userData.placeholder = null;
                 }
-                // Share geometries & textures across all 4 chairs via clone(true)
-                const instance = idx === 0 ? template : template.clone(true);
-                pivot.add(instance);
+                pivot.userData.instancedLocalBox = localBounds.clone();
                 pivot.userData.isGlbChair = true;
             });
 
+            sharedFallbackMats.matYellowPlastic.dispose();
+            sharedFallbackMats.matYellowPerforated.dispose();
+            fallbackAlphaMap.dispose();
+
+            syncInstances(true);
+
             if (typeof onLoaded === 'function') {
-                onLoaded({ scaledSize, scaleFactor, url: MODEL_ASSETS.chair });
+                onLoaded({ scaledSize, scaleFactor, url: MODEL_ASSETS.chair, instancedCount: chairPivots.length });
             }
         },
         undefined,
@@ -172,5 +274,5 @@ export function setupRoomChairs({
         }
     );
 
-    return chairPivots;
+    return { chairPivots, chairInstancedGroup, syncInstances };
 }
